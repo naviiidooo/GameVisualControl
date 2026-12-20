@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <sstream>
 #include <iomanip>
+#include <vector>
+#include <cctype>
 namespace fs=std::filesystem;
 namespace {
 constexpr int ID_GAME=105,ID_SAVE=106,ID_RESET=107,ID_ENABLE=108,ID_APPLY=109;
@@ -20,6 +22,41 @@ void SetValueText(int i){int v=(int)SendMessageW(g_sliders[i],TBM_GETPOS,0,0);wc
 void SaveLocalSettings(){auto p=ConfigPath();for(int i=0;i<4;++i){wchar_t k[24]{},v[24]{};swprintf_s(k,L"Value%d",i);swprintf_s(v,L"%d",(int)SendMessageW(g_sliders[i],TBM_GETPOS,0,0));WritePrivateProfileStringW(L"Image",k,v,p.c_str());}WritePrivateProfileStringW(L"General",L"GamePath",g_gamePath.c_str(),p.c_str());WritePrivateProfileStringW(L"General",L"Enabled",SendMessageW(g_enable,BM_GETCHECK,0,0)==BST_CHECKED?L"1":L"0",p.c_str());}
 void LoadSettings(){auto p=ConfigPath();const int d[]={0,100,100,0},lo[]={-100,0,0,0},hi[]={100,200,200,100};for(int i=0;i<4;++i){wchar_t k[24]{};swprintf_s(k,L"Value%d",i);int v=GetPrivateProfileIntW(L"Image",k,d[i],p.c_str());SendMessageW(g_sliders[i],TBM_SETPOS,TRUE,std::clamp(v,lo[i],hi[i]));SetValueText(i);}wchar_t game[MAX_PATH]{};GetPrivateProfileStringW(L"General",L"GamePath",L"",game,MAX_PATH,p.c_str());g_gamePath=game;SetWindowTextW(g_gameLabel,g_gamePath.empty()?L"No game selected":g_gamePath.c_str());SendMessageW(g_enable,BM_SETCHECK,GetPrivateProfileIntW(L"General",L"Enabled",0,p.c_str())?BST_CHECKED:BST_UNCHECKED,0);}
 std::string Num(float v){std::ostringstream o;o<<std::fixed<<std::setprecision(4)<<v;return o.str();}
+std::string Lower(std::string value){for(char &c:value)c=(char)std::tolower((unsigned char)c);return value;}
+std::string Trim(std::string value){const auto a=value.find_first_not_of(" \t\r\n");if(a==std::string::npos)return {};const auto b=value.find_last_not_of(" \t\r\n");return value.substr(a,b-a+1);}
+bool UpdateReShadeIniUtf8(const fs::path &path){
+ std::ifstream input(path,std::ios::binary);if(!input)return false;
+ std::string data((std::istreambuf_iterator<char>(input)),std::istreambuf_iterator<char>());input.close();
+ if(data.size()>=2&&(unsigned char)data[0]==0xFF&&(unsigned char)data[1]==0xFE){
+  const wchar_t *wide=reinterpret_cast<const wchar_t*>(data.data()+2);int count=(int)((data.size()-2)/sizeof(wchar_t));
+  int bytes=WideCharToMultiByte(CP_UTF8,0,wide,count,nullptr,0,nullptr,nullptr);std::string converted(bytes,'\0');
+  if(bytes>0)WideCharToMultiByte(CP_UTF8,0,wide,count,converted.data(),bytes,nullptr,nullptr);data=std::move(converted);
+ }else if(data.size()>=3&&(unsigned char)data[0]==0xEF&&(unsigned char)data[1]==0xBB&&(unsigned char)data[2]==0xBF){data.erase(0,3);}
+ std::vector<std::string> lines;std::istringstream stream(data);std::string line;while(std::getline(stream,line))lines.push_back(line);
+ bool inGeneral=false,foundGeneral=false,presetSet=false,pathsSet=false;
+ for(std::string &entry:lines){
+  std::string t=Trim(entry);
+  if(t.size()>=2&&t.front()=='['&&t.back()==']'){
+   if(inGeneral){if(!presetSet)lines.insert(lines.begin()+(&entry-&lines[0]),"PresetPath=GameVisualControl.ini");}
+   inGeneral=Lower(t)=="[general]";foundGeneral|=inGeneral;continue;
+  }
+  if(!inGeneral)continue;
+  const auto eq=t.find('=');if(eq==std::string::npos)continue;
+  const std::string key=Lower(Trim(t.substr(0,eq)));
+  if(key=="presetpath"){entry="PresetPath=GameVisualControl.ini";presetSet=true;}
+  else if(key=="effectsearchpaths"){
+   std::string value=Trim(t.substr(eq+1));
+   if(Lower(value).find("reshade-shaders\\shaders")==std::string::npos){if(!value.empty())value+=",";value+=".\\reshade-shaders\\Shaders";}
+   entry="EffectSearchPaths="+value;pathsSet=true;
+  }
+ }
+ if(!foundGeneral){lines.push_back("[GENERAL]");}
+ if(!presetSet)lines.push_back("PresetPath=GameVisualControl.ini");
+ if(!pathsSet)lines.push_back("EffectSearchPaths=.\\reshade-shaders\\Shaders");
+ std::ofstream output(path,std::ios::binary|std::ios::trunc);if(!output)return false;
+ for(const auto &entry:lines)output<<entry<<"\r\n";
+ return output.good();
+}
 bool ApplyToGame(){
  if(g_gamePath.empty()){Status(L"Choose a game executable first.");return false;}
  if(SendMessageW(g_enable,BM_GETCHECK,0,0)!=BST_CHECKED){Status(L"Enable the profile before applying.");return false;}
@@ -32,9 +69,7 @@ bool ApplyToGame(){
  std::ofstream preset(dir/L"GameVisualControl.ini",std::ios::binary|std::ios::trunc);if(!preset){Status(L"Cannot write the preset. Check folder permissions.");return false;}
  preset<<"[GENERAL]\r\nTechniques=GVC_ColorGrade@GameVisualControl.fx\r\nTechniqueSorting=GVC_ColorGrade@GameVisualControl.fx\r\n\r\n[GameVisualControl.fx]\r\n"
  <<"Brightness="<<Num(b/100.0f)<<"\r\nContrast="<<Num(c/100.0f)<<"\r\nSaturation="<<Num(s/100.0f)<<"\r\nLevelPlus="<<Num(l/100.0f)<<"\r\n";preset.close();
- WritePrivateProfileStringW(L"GENERAL",L"PresetPath",L"GameVisualControl.ini",ini.c_str());
- wchar_t old[2048]{};GetPrivateProfileStringW(L"GENERAL",L"EffectSearchPaths",L"",old,2048,ini.c_str());std::wstring paths=old;
- if(paths.find(L"reshade-shaders\\Shaders")==std::wstring::npos){if(!paths.empty())paths+=L";";paths+=L".\\reshade-shaders\\Shaders";WritePrivateProfileStringW(L"GENERAL",L"EffectSearchPaths",paths.c_str(),ini.c_str());}
+ if(!UpdateReShadeIniUtf8(ini)){Status(L"Could not safely update ReShade.ini.");MessageBoxW(g_window,L"Could not update ReShade.ini. Check that the file is writable and close the game before applying.",L"Configuration error",MB_OK|MB_ICONERROR);return false;}
  Status(L"Preset installed. Launch or restart the game to load it.");MessageBoxW(g_window,L"Shader and preset installed. Launch (or restart) the game to load the settings. Your previous preset file was not overwritten.",L"GameVisualControl",MB_OK|MB_ICONINFORMATION);return true;
 }
 void Label(const wchar_t*s,int x,int y,int w,int h){CreateWindowExW(0,L"STATIC",s,WS_CHILD|WS_VISIBLE,x,y,w,h,g_window,nullptr,GetModuleHandleW(nullptr),nullptr);}

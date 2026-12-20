@@ -1,28 +1,32 @@
 # GameVisualControl
 
-**Lightweight Universal Game Image Enhancement**
+A compact Windows control app for a single-pass game color adjustment effect.
 
-A Windows-first project for per-game image controls: contrast, brightness, saturation, and a restrained LevelPlus-style detail control.
+## Features
+- Brightness, contrast, saturation and LevelPlus controls.
+- Select a game's executable.
+- Installs \`GameVisualControl.fx\` into that game's ReShade shader directory.
+- Creates a dedicated \`GameVisualControl.ini\` preset and points ReShade to it.
+- Saves app settings locally between launches.
 
-## Project goals
-- One compact control app with per-game profiles.
-- Shared image-processing core and API-specific integration layers.
-- Target DirectX 9, 10, 11, and 12; investigate Vulkan as a later backend.
-- Keep GPU cost and added latency measurable and as low as practical.
-- No permanent capture/recording pipeline and no heavy always-on overlay.
+## Graphics integration
+This build uses **ReShade as the graphics API bridge**. ReShade supports Direct3D 9/10/11/12, OpenGL and Vulkan through its effect runtime. GameVisualControl supplies one combined pixel-shader pass; it does not install or replace ReShade itself.
 
-## Important engineering note
-A universal, zero-cost hook does not exist. DX9/10/11 and DX12 expose different rendering models, and any in-frame shader costs some GPU time. This project will measure performance rather than promise zero FPS loss. Each API backend must be tested independently, and unsupported games must fail safely without preventing launch.
+ReShade must already be installed for the selected game. The app checks for \`ReShade.ini\` beside the game executable. Existing preset files are not overwritten; the app creates \`GameVisualControl.ini\` and selects it in \`ReShade.ini\`.
 
-## Current status
-**Foundation stage.** The repository starts with architecture and a small native C++ core. It is not yet a playable in-game filter or a finished GUI.
+## Performance
+The effect samples the back buffer once and performs brightness, contrast, saturation and level-range expansion in one pass. There is no CPU readback, capture window, per-frame file I/O, or multi-pass blur. GPU cost is not zero and depends on resolution, format, GPU and driver.
+
+## LevelPlus
+LevelPlus is an original, restrained black/white input-level expansion. It is not a binary copy of a third-party shader.
 
 ## Build
-Requires Windows 10/11 and Visual Studio 2022 C++ tools.
+Requires Windows 10/11 and Visual Studio C++ build tools.
 
-```powershell
+\`\`\`powershell
 cmake -S . -B build -A x64
 cmake --build build --config Release
-```
+ctest --test-dir build -C Release --output-on-failure
+\`\`\`
 
-See [Architecture](docs/ARCHITECTURE.md) and [Roadmap](docs/ROADMAP.md).
+The Windows artifact contains the EXE and required \`effects/GameVisualControl.fx\` file. Keep the effects folder beside the EXE.

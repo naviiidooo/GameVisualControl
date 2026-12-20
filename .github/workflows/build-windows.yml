@@ -1,12 +1,10 @@
 name: Windows Build
-
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: windows-latest
@@ -18,9 +16,15 @@ jobs:
         run: cmake --build build --config Release
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
-      - name: Upload executable
+      - name: Verify package
+        run: |
+          if (!(Test-Path "build/Release/GameVisualControl.exe")) { throw "EXE missing" }
+          if (!(Test-Path "build/Release/effects/GameVisualControl.fx")) { throw "Shader missing" }
+      - name: Upload application package
         uses: actions/upload-artifact@v4
         with:
           name: GameVisualControl-Windows
-          path: build/Release/GameVisualControl.exe
+          path: |
+            build/Release/GameVisualControl.exe
+            build/Release/effects/GameVisualControl.fx
           if-no-files-found: error

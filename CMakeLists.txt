@@ -8,8 +8,8 @@ if(WIN32)
  target_link_libraries(GameVisualControl PRIVATE comctl32 comdlg32)
  target_compile_definitions(GameVisualControl PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
  add_custom_command(TARGET GameVisualControl POST_BUILD
-  COMMAND \${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:GameVisualControl>/effects"
-  COMMAND \${CMAKE_COMMAND} -E copy_if_different "\${CMAKE_CURRENT_SOURCE_DIR}/effects/GameVisualControl.fx" "$<TARGET_FILE_DIR:GameVisualControl>/effects/GameVisualControl.fx")
+  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:GameVisualControl>/effects"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/effects/GameVisualControl.fx" "$<TARGET_FILE_DIR:GameVisualControl>/effects/GameVisualControl.fx")
 endif()
 include(CTest)
 if(BUILD_TESTING)

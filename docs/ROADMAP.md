@@ -1,37 +1,18 @@
 # Roadmap
 
-## Phase 0 — Foundation
-- [x] Create repository and define scope.
-- [x] Define API boundaries and performance rules.
-- [ ] Native settings/profile model.
-- [ ] Automated build and basic tests.
+## Delivered in this build
+- [x] Native Windows settings UI.
+- [x] Brightness, contrast, saturation and LevelPlus sliders.
+- [x] Local settings persistence and game executable selection.
+- [x] Single-pass ReShade FX shader.
+- [x] Apply workflow: install shader, create a dedicated preset, select it in ReShade.ini.
+- [x] Windows CI build, core tests and package-content verification.
 
-## Phase 1 — Control application
-- [ ] Minimal Windows UI: game list, executable picker, four controls, enable toggle.
-- [ ] Per-game JSON profiles and safe defaults.
-- [ ] Backend detection/status page.
+## Validation work
+- [ ] Verify shader compilation on current ReShade releases.
+- [ ] Test DX9, DX11, DX12 and Vulkan in real games.
+- [ ] Measure GPU time and frame pacing at 1440p and 4K.
+- [ ] Improve ReShade detection for non-default proxy layouts.
+- [ ] Validate HDR and wide-gamut behavior before claiming support.
 
-## Phase 2 — First rendering backend
-- [ ] Select and document a maintainable integration strategy.
-- [ ] Implement a single-pass color transform.
-- [ ] Verify neutral settings are visually identical to the input.
-- [ ] Add frame-time and compatibility diagnostics.
-
-## Phase 3 — DirectX coverage
-- [ ] DX11 backend and test harness.
-- [ ] DX9 backend.
-- [ ] DX10 coverage (where independently supportable).
-- [ ] DX12 backend with explicit resource-state handling.
-- [ ] Compatibility matrix across real games.
-
-## Phase 4 — Image quality and performance
-- [ ] Tune LevelPlus/detail algorithm.
-- [ ] Measure GPU/CPU overhead and frame pacing.
-- [ ] Compare against driver filters and established post-process tools.
-- [ ] Publish reproducible benchmark results.
-
-## Phase 5 — Optional Vulkan
-- [ ] Evaluate Vulkan layer support.
-- [ ] Add only if stability and maintenance costs are acceptable.
-
-Milestones are not claims of existing support. The application will advertise only backends that are implemented and tested.
+This version uses ReShade as the compatibility bridge, not an independent injector. API coverage is inherited from the installed ReShade version and must be verified per game.

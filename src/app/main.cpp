@@ -30,31 +30,36 @@ bool UpdateReShadeIniUtf8(const fs::path &path){
  if(data.size()>=2&&(unsigned char)data[0]==0xFF&&(unsigned char)data[1]==0xFE){
   const wchar_t *wide=reinterpret_cast<const wchar_t*>(data.data()+2);int count=(int)((data.size()-2)/sizeof(wchar_t));
   int bytes=WideCharToMultiByte(CP_UTF8,0,wide,count,nullptr,0,nullptr,nullptr);std::string converted(bytes,'\0');
-  if(bytes>0)WideCharToMultiByte(CP_UTF8,0,wide,count,converted.data(),bytes,nullptr,nullptr);data=std::move(converted);
+  if(bytes>0)WideCharToMultiByte(CP_UTF8,0,wide,count,converted.data(),bytes,nullptr,nullptr);
+  data=std::move(converted);
  }else if(data.size()>=3&&(unsigned char)data[0]==0xEF&&(unsigned char)data[1]==0xBB&&(unsigned char)data[2]==0xBF){data.erase(0,3);}
- std::vector<std::string> lines;std::istringstream stream(data);std::string line;while(std::getline(stream,line))lines.push_back(line);
+ std::vector<std::string> lines,out;std::istringstream stream(data);std::string line;
+ while(std::getline(stream,line))lines.push_back(line);
  bool inGeneral=false,foundGeneral=false,presetSet=false,pathsSet=false;
- for(std::string &entry:lines){
+ for(std::string entry:lines){
   std::string t=Trim(entry);
   if(t.size()>=2&&t.front()=='['&&t.back()==']'){
-   if(inGeneral){if(!presetSet)lines.insert(lines.begin()+(&entry-&lines[0]),"PresetPath=GameVisualControl.ini");}
-   inGeneral=Lower(t)=="[general]";foundGeneral|=inGeneral;continue;
+   if(inGeneral){if(!presetSet){out.push_back("PresetPath=GameVisualControl.ini");presetSet=true;}if(!pathsSet){out.push_back("EffectSearchPaths=.\\reshade-shaders\\Shaders");pathsSet=true;}}
+   inGeneral=Lower(t)=="[general]";foundGeneral|=inGeneral;out.push_back(entry);continue;
   }
-  if(!inGeneral)continue;
-  const auto eq=t.find('=');if(eq==std::string::npos)continue;
-  const std::string key=Lower(Trim(t.substr(0,eq)));
-  if(key=="presetpath"){entry="PresetPath=GameVisualControl.ini";presetSet=true;}
-  else if(key=="effectsearchpaths"){
-   std::string value=Trim(t.substr(eq+1));
-   if(Lower(value).find("reshade-shaders\\shaders")==std::string::npos){if(!value.empty())value+=",";value+=".\\reshade-shaders\\Shaders";}
-   entry="EffectSearchPaths="+value;pathsSet=true;
+  if(inGeneral){
+   const auto eq=t.find('=');
+   if(eq!=std::string::npos){
+    const std::string key=Lower(Trim(t.substr(0,eq)));
+    if(key=="presetpath"){entry="PresetPath=GameVisualControl.ini";presetSet=true;}
+    else if(key=="effectsearchpaths"){
+     std::string value=Trim(t.substr(eq+1));
+     if(Lower(value).find("reshade-shaders\\shaders")==std::string::npos){if(!value.empty())value+=",";value+=".\\reshade-shaders\\Shaders";}
+     entry="EffectSearchPaths="+value;pathsSet=true;
+    }
+   }
   }
+  out.push_back(entry);
  }
- if(!foundGeneral){lines.push_back("[GENERAL]");}
- if(!presetSet)lines.push_back("PresetPath=GameVisualControl.ini");
- if(!pathsSet)lines.push_back("EffectSearchPaths=.\\reshade-shaders\\Shaders");
+ if(inGeneral){if(!presetSet)out.push_back("PresetPath=GameVisualControl.ini");if(!pathsSet)out.push_back("EffectSearchPaths=.\\reshade-shaders\\Shaders");}
+ if(!foundGeneral){out.push_back("[GENERAL]");out.push_back("PresetPath=GameVisualControl.ini");out.push_back("EffectSearchPaths=.\\reshade-shaders\\Shaders");}
  std::ofstream output(path,std::ios::binary|std::ios::trunc);if(!output)return false;
- for(const auto &entry:lines)output<<entry<<"\r\n";
+ for(const auto &entry:out)output<<entry<<"\r\n";
  return output.good();
 }
 bool ApplyToGame(){

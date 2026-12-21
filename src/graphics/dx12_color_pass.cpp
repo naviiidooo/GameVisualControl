@@ -20,6 +20,9 @@ cbuffer ColorSettings : register(b0) {
     float Gamma;
     float Vibrance;
     float Temperature;
+    float RedGain;
+    float GreenGain;
+    float BlueGain;
 };
 
 struct VertexOutput {
@@ -54,6 +57,7 @@ float4 PSMain(VertexOutput input) : SV_Target {
     float3 cool = float3(1.0 - max(-Temperature, 0.0) * 0.12, 1.0, 1.0 + max(-Temperature, 0.0) * 0.12);
     color *= lerp(cool, warm, step(0.0, Temperature));
     color = pow(max(color, 0.0), 1.0 / max(Gamma, 0.01));
+    color *= float3(RedGain, GreenGain, BlueGain);
     return float4(color, source.a);
 }
 )";
@@ -251,6 +255,9 @@ HRESULT Dx12ColorPass::Record(
     constants.gamma = std::clamp(settings.gamma, 0.5F, 2.0F);
     constants.vibrance = std::clamp(settings.vibrance, -1.0F, 1.0F);
     constants.temperature = std::clamp(settings.temperature, -1.0F, 1.0F);
+    constants.red = std::clamp(settings.red, 0.0F, 2.0F);
+    constants.green = std::clamp(settings.green, 0.0F, 2.0F);
+    constants.blue = std::clamp(settings.blue, 0.0F, 2.0F);
 
     ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
     commandList->SetDescriptorHeaps(1, heaps);

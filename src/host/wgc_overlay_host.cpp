@@ -95,9 +95,9 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
  SetWindowDisplayAffinity(overlay,WDA_EXCLUDEFROMCAPTURE);ShowWindow(overlay,SW_SHOWNOACTIVATE);
  try{
   auto interop=winrt::get_activation_factory<WGC::GraphicsCaptureItem,IGraphicsCaptureItemInterop>();WGC::GraphicsCaptureItem item{nullptr};
-  winrt::check_hresult(interop->CreateForWindow(game,winrt::guid_of<WGC::GraphicsCaptureItem>(),winrt::put_abi(item)));
-  ComPtr<IDXGIDevice> dxgi;check_hresult(device.As(&dxgi));winrt::com_ptr<IInspectable> inspectable;
-  winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(),inspectable.put()));WDX11::IDirect3DDevice winDevice=inspectable.as<WDX11::IDirect3DDevice>();
+  winrt::winrt::check_hresult(interop->CreateForWindow(game,winrt::guid_of<WGC::GraphicsCaptureItem>(),winrt::put_abi(item)));
+  ComPtr<IDXGIDevice> dxgi;winrt::check_hresult(device.As(&dxgi));winrt::com_ptr<IInspectable> inspectable;
+  winrt::winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(),inspectable.put()));WDX11::IDirect3DDevice winDevice=inspectable.as<WDX11::IDirect3DDevice>();
   auto pool=WGC::Direct3D11CaptureFramePool::CreateFreeThreaded(winDevice,WDX::DirectXPixelFormat::B8G8R8A8UIntNormalized,2,item.Size());
   auto session=pool.CreateCaptureSession(item);
   pool.FrameArrived([&](auto const& sender,auto const&){auto f=sender.TryGetNextFrame();if(!f)return;auto access=f.Surface().as<::IDirect3DDxgiInterfaceAccess>();ComPtr<ID3D11Texture2D> tex;if(SUCCEEDED(access->GetInterface(IID_PPV_ARGS(&tex)))){std::lock_guard lock(frameMutex);latestFrame=tex;}});

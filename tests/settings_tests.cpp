@@ -15,6 +15,9 @@ int main() {
     settings.gamma = 0.1F;
     settings.vibrance = -9.0F;
     settings.temperature = 9.0F;
+    settings.red = -4.0F;
+    settings.green = std::numeric_limits<float>::quiet_NaN();
+    settings.blue = 4.0F;
     settings.clamp();
 
     assert(settings.brightness == 1.0F);
@@ -25,5 +28,8 @@ int main() {
     assert(settings.gamma == 0.5F);
     assert(settings.vibrance == -1.0F);
     assert(settings.temperature == 1.0F);
+    assert(settings.red == 0.0F);
+    assert(settings.green == 1.0F);
+    assert(settings.blue == 2.0F);
     return 0;
 }

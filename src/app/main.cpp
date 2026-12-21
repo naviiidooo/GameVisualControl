@@ -124,11 +124,28 @@ bool ApplyProxy() {
     std::wstring source=appPath;auto appSlash=source.find_last_of(L"\\/");source.resize(appSlash==std::wstring::npos?0:appSlash+1);source+=L"dxgi.dll";
     if(GetFileAttributesW(source.c_str())==INVALID_FILE_ATTRIBUTES){SetStatus(L"dxgi.dll is missing beside GameVisualControl.exe.");return false;}
     std::wstring destination=g_game_path;auto gameSlash=destination.find_last_of(L"\\/");destination.resize(gameSlash==std::wstring::npos?0:gameSlash+1);destination+=L"dxgi.dll";
-    if(GetFileAttributesW(destination.c_str())!=INVALID_FILE_ATTRIBUTES){
-        if(!SameFileContents(source,destination)){SetStatus(L"An existing dxgi.dll was found. It was not overwritten.");return false;}
-        SetStatus(L"GameVisualControl proxy is installed. Keep this app open and launch/restart the game.");return true;
-    }
     if(FindGameProcessId()!=0){SetStatus(L"Close the game first. Apply again, then launch it.");return false;}
+    const DWORD destinationAttrs=GetFileAttributesW(destination.c_str());
+    if(destinationAttrs!=INVALID_FILE_ATTRIBUTES){
+        if(SameFileContents(source,destination)){
+            SetStatus(L"Current GameVisualControl proxy is installed. Keep this app open and launch/restart the game.");return true;
+        }
+        std::wstring backup=destination+L".gvc-backup";
+        if(GetFileAttributesW(backup.c_str())!=INVALID_FILE_ATTRIBUTES){
+            SetStatus(L"Update blocked: dxgi.dll.gvc-backup already exists. Keep that backup safe and rename it before updating.");return false;
+        }
+        if(MessageBoxW(g_window,L"A different dxgi.dll already exists in this game folder. Replace it with this GameVisualControl version? The old file will be preserved as dxgi.dll.gvc-backup. Do not continue if this belongs to another mod or tool.",L"GameVisualControl - Update DXGI proxy",MB_YESNO|MB_ICONWARNING)!=IDYES){
+            SetStatus(L"Update cancelled; existing dxgi.dll was kept.");return false;
+        }
+        if(!MoveFileExW(destination.c_str(),backup.c_str(),MOVEFILE_WRITE_THROUGH)){
+            SetStatus(L"Could not back up the existing dxgi.dll.");return false;
+        }
+        if(!CopyFileW(source.c_str(),destination.c_str(),TRUE)){
+            MoveFileExW(backup.c_str(),destination.c_str(),MOVEFILE_WRITE_THROUGH);
+            SetStatus(L"Update failed; previous dxgi.dll was restored.");return false;
+        }
+        SetStatus(L"GameVisualControl proxy updated. Keep this app open and launch the game.");return true;
+    }
     if(MessageBoxW(g_window,L"This installs a local DXGI proxy in the selected game folder. Do not use it with games protected by anti-cheat or integrity checks. Continue?",L"GameVisualControl - DX12 proxy",MB_YESNO|MB_ICONWARNING)!=IDYES){SetStatus(L"Proxy installation cancelled.");return false;}
     if(!CopyFileW(source.c_str(),destination.c_str(),TRUE)){SetStatus(L"Could not install dxgi.dll. Check game-folder permissions.");return false;}
     SetStatus(L"DX12 proxy installed. Keep GameVisualControl open, then launch the game.");return true;

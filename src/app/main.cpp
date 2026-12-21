@@ -17,16 +17,16 @@ namespace {
 constexpr int ID_GAME = 101, ID_SAVE = 102, ID_APPLY = 103, ID_RESET = 104, ID_REMOVE = 105;
 constexpr int ID_SLIDER_BASE = 200;
 HWND g_window{}, g_game_label{}, g_status{};
-HWND g_sliders[8]{}, g_values[8]{};
+HWND g_sliders[11]{}, g_values[11]{};
 HANDLE g_settingsMapping{};
 gvc::proxy::SharedSettings* g_sharedSettings{};
 HFONT g_font{};
 std::wstring g_game_path;
-constexpr int kControlCount = 8;
-const wchar_t* kNames[] = {L"Brightness", L"Contrast", L"Saturation", L"LevelPlus", L"Exposure", L"Gamma", L"Vibrance", L"Temperature"};
-const int kMin[] = {-100, 0, 0, 0, -200, 50, -100, -100};
-const int kMax[] = {100, 200, 200, 100, 200, 200, 100, 100};
-const int kDefaults[] = {100, 100, 100, 0, 0, 100, 0, 0};
+constexpr int kControlCount = 11;
+const wchar_t* kNames[] = {L"Brightness", L"Contrast", L"Saturation", L"LevelPlus", L"Exposure", L"Gamma", L"Vibrance", L"Temperature", L"Red channel (R)", L"Green channel (G)", L"Blue channel (B)"};
+const int kMin[] = {-100, 0, 0, 0, -200, 50, -100, -100, -100, -100, -100};
+const int kMax[] = {100, 200, 200, 100, 200, 200, 100, 100, 100, 100, 100};
+const int kDefaults[] = {100, 100, 100, 0, 0, 100, 0, 0, 0, 0, 0};
 
 std::wstring ConfigPath() {
     wchar_t appdata[MAX_PATH]{};
@@ -40,7 +40,7 @@ int SliderValue(int index) { return static_cast<int>(SendMessageW(g_sliders[inde
 void UpdateValue(int index) {
     wchar_t value[32]{};
     const int v = SliderValue(index);
-    if (index == 0 || index >= 4 && index != 5) swprintf_s(value, L"%+d", v);
+    if (index == 0 || (index >= 4 && index != 5) || index >= 8) swprintf_s(value, L"%+d", v);
     else swprintf_s(value, L"%d%%", v);
     SetWindowTextW(g_values[index], value);
 }
@@ -54,6 +54,9 @@ gvc::ImageSettings ReadSettings() {
     s.gamma = SliderValue(5) / 100.0F;
     s.vibrance = SliderValue(6) / 100.0F;
     s.temperature = SliderValue(7) / 100.0F;
+    s.red = 1.0F + SliderValue(8) / 100.0F;
+    s.green = 1.0F + SliderValue(9) / 100.0F;
+    s.blue = 1.0F + SliderValue(10) / 100.0F;
     s.clamp();
     return s;
 }
@@ -69,7 +72,7 @@ void SaveSettings() {
 }
 void LoadSettings() {
     const auto path = ConfigPath();
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < kControlCount; ++i) {
         wchar_t key[24]{};
         swprintf_s(key, L"Value%d", i);
         const int value = GetPrivateProfileIntW(L"Image", key, kDefaults[i], path.c_str());
@@ -117,10 +120,10 @@ bool ApplyProxy() {
     if(g_game_path.empty()){SetStatus(L"Choose the game's EXE first.");return false;}
     if(!g_sharedSettings&&!InitializeSharedSettings()){SetStatus(L"Could not create the settings channel.");return false;}
     const auto settings=ReadSettings();
-    g_sharedSettings->magic=gvc::proxy::kSettingsMagic;g_sharedSettings->version=2;
+    g_sharedSettings->magic=gvc::proxy::kSettingsMagic;g_sharedSettings->version=3;
     g_sharedSettings->enabled=1u;
     g_sharedSettings->brightness=settings.brightness;g_sharedSettings->contrast=settings.contrast;
-    g_sharedSettings->saturation=settings.saturation;g_sharedSettings->levelPlus=settings.levelPlus;g_sharedSettings->exposure=settings.exposure;g_sharedSettings->gamma=settings.gamma;g_sharedSettings->vibrance=settings.vibrance;g_sharedSettings->temperature=settings.temperature;
+    g_sharedSettings->saturation=settings.saturation;g_sharedSettings->levelPlus=settings.levelPlus;g_sharedSettings->exposure=settings.exposure;g_sharedSettings->gamma=settings.gamma;g_sharedSettings->vibrance=settings.vibrance;g_sharedSettings->temperature=settings.temperature;g_sharedSettings->red=settings.red;g_sharedSettings->green=settings.green;g_sharedSettings->blue=settings.blue;
     wchar_t appPath[MAX_PATH]{};if(!GetModuleFileNameW(nullptr,appPath,MAX_PATH)){SetStatus(L"Could not locate GameVisualControl.exe.");return false;}
     std::wstring source=appPath;auto appSlash=source.find_last_of(L"\\/");source.resize(appSlash==std::wstring::npos?0:appSlash+1);source+=L"dxgi.dll";
     if(GetFileAttributesW(source.c_str())==INVALID_FILE_ATTRIBUTES){SetStatus(L"dxgi.dll is missing beside GameVisualControl.exe.");return false;}
@@ -210,7 +213,7 @@ void AddSlider(int index, int y) {
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     switch (message) {
     case WM_HSCROLL:
-        for (int i = 0; i < 2; ++i) if (reinterpret_cast<HWND>(lparam) == g_sliders[i]) UpdateValue(i);
+        for (int i = 0; i < kControlCount; ++i) if (reinterpret_cast<HWND>(lparam) == g_sliders[i]) UpdateValue(i);
         return 0;
     case WM_COMMAND:
         switch (LOWORD(wparam)) {
@@ -219,7 +222,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         case ID_APPLY: SaveSettings(); ApplyProxy(); return 0;
         case ID_REMOVE: RemoveProxy(); return 0;
         case ID_RESET:
-            for (int i = 0; i < 2; ++i) {
+            for (int i = 0; i < kControlCount; ++i) {
                 SendMessageW(g_sliders[i], TBM_SETPOS, TRUE, kDefaults[i]);
                 UpdateValue(i);
             }
@@ -251,7 +254,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     if (!RegisterClassW(&wc)) return 1;
     g_window = CreateWindowExW(WS_EX_CONTROLPARENT, className, L"GameVisualControl",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-        CW_USEDEFAULT, CW_USEDEFAULT, 500, 790, nullptr, nullptr, instance, nullptr);
+        CW_USEDEFAULT, CW_USEDEFAULT, 500, 1000, nullptr, nullptr, instance, nullptr);
     if (!g_window) return 1;
     g_font = CreateFontW(-16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
         OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
@@ -265,17 +268,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     AddSlider(5, 420);
     AddSlider(6, 484);
     AddSlider(7, 548);
-    AddButton(L"Choose game...", ID_GAME, 28, 630, 130);
+    AddSlider(8, 612); AddSlider(9, 676); AddSlider(10, 740);
+    AddButton(L"Choose game...", ID_GAME, 28, 820, 130);
     g_game_label = CreateWindowExW(0, L"STATIC", L"No game selected",
-        WS_CHILD | WS_VISIBLE | SS_LEFT, 170, 636, 280, 24, g_window, nullptr, instance, nullptr);
+        WS_CHILD | WS_VISIBLE | SS_LEFT, 170, 826, 280, 24, g_window, nullptr, instance, nullptr);
     SendMessageW(g_game_label, WM_SETFONT, reinterpret_cast<WPARAM>(g_font), TRUE);
-    AddButton(L"Reset", ID_RESET, 28, 674, 90);
-    AddButton(L"Save", ID_SAVE, 130, 674, 90);
-    AddButton(L"Apply", ID_APPLY, 232, 674, 120);
-    AddButton(L"Remove DLL", ID_REMOVE, 362, 674, 108);
+    AddButton(L"Reset", ID_RESET, 28, 864, 90);
+    AddButton(L"Save", ID_SAVE, 130, 864, 90);
+    AddButton(L"Apply", ID_APPLY, 232, 864, 120);
+    AddButton(L"Remove DLL", ID_REMOVE, 362, 864, 108);
     g_status = CreateWindowExW(0, L"STATIC",
         L"Select a game, Apply to install the DX12 proxy, then launch the game.",
-        WS_CHILD | WS_VISIBLE | SS_LEFT, 28, 720, 430, 38, g_window, nullptr, instance, nullptr);
+        WS_CHILD | WS_VISIBLE | SS_LEFT, 28, 910, 430, 38, g_window, nullptr, instance, nullptr);
     SendMessageW(g_status, WM_SETFONT, reinterpret_cast<WPARAM>(g_font), TRUE);
     LoadSettings();
     if (!InitializeSharedSettings()) SetStatus(L"Settings channel could not be initialized.");

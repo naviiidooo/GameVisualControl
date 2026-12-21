@@ -16,7 +16,7 @@ namespace fs = std::filesystem;
 namespace {
 constexpr int ID_GAME = 101, ID_SAVE = 102, ID_APPLY = 103, ID_RESET = 104, ID_REMOVE = 105;
 constexpr int ID_SLIDER_BASE = 200;
-HWND g_window{}, g_game_label{}, g_status{}, g_enable{};
+HWND g_window{}, g_game_label{}, g_status{};
 HWND g_sliders[2]{}, g_values[2]{};
 HANDLE g_settingsMapping{};
 gvc::proxy::SharedSettings* g_sharedSettings{};
@@ -64,7 +64,7 @@ void SaveSettings() {
 }
 void LoadSettings() {
     const auto path = ConfigPath();
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 2; ++i) {
         wchar_t key[24]{};
         swprintf_s(key, L"Value%d", i);
         const int value = GetPrivateProfileIntW(L"Image", key, kDefaults[i], path.c_str());
@@ -205,7 +205,7 @@ void AddSlider(int index, int y) {
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     switch (message) {
     case WM_HSCROLL:
-        for (int i = 0; i < 4; ++i) if (reinterpret_cast<HWND>(lparam) == g_sliders[i]) UpdateValue(i);
+        for (int i = 0; i < 2; ++i) if (reinterpret_cast<HWND>(lparam) == g_sliders[i]) UpdateValue(i);
         return 0;
     case WM_COMMAND:
         switch (LOWORD(wparam)) {
@@ -214,7 +214,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         case ID_APPLY: SaveSettings(); ApplyProxy(); return 0;
         case ID_REMOVE: RemoveProxy(); return 0;
         case ID_RESET:
-            for (int i = 0; i < 4; ++i) {
+            for (int i = 0; i < 2; ++i) {
                 SendMessageW(g_sliders[i], TBM_SETPOS, TRUE, kDefaults[i]);
                 UpdateValue(i);
             }

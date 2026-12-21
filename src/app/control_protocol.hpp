@@ -1,14 +1,8 @@
 #pragma once
-
 #include <cstdint>
-
 namespace gvc {
-
-// Versioned, fixed-size message shared by the control app and the future DX12 host.
-// The pipe is intentionally event-driven: the app writes only when the user presses Apply.
-inline constexpr std::uint32_t kControlMagic = 0x31435647; // "GVC1"
-inline constexpr std::uint32_t kControlVersion = 1;
-
+inline constexpr std::uint32_t kControlMagic = 0x31435647;
+inline constexpr std::uint32_t kControlVersion = 2;
 #pragma pack(push, 1)
 struct ControlMessage {
     std::uint32_t magic{};
@@ -19,9 +13,8 @@ struct ControlMessage {
     float contrast{1.0F};
     float saturation{1.0F};
     float levelPlus{};
+    std::uint32_t targetPid{};
 };
 #pragma pack(pop)
-
-static_assert(sizeof(ControlMessage) == 32);
-
+static_assert(sizeof(ControlMessage) == 36);
 } // namespace gvc

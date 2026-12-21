@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <tlhelp32.h>
+#include <cwchar>
 
 #include "core/settings.h"
 #include "app/control_protocol.hpp"
@@ -76,35 +78,55 @@ void LoadSettings() {
     SendMessageW(g_enable, BM_SETCHECK,
         GetPrivateProfileIntW(L"General", L"Enabled", 0, path.c_str()) ? BST_CHECKED : BST_UNCHECKED, 0);
 }
+DWORD FindGameProcessId() {
+    const wchar_t* base = wcsrchr(g_game_path.c_str(), L'\\');
+    base = base ? base + 1 : g_game_path.c_str();
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W entry{}; entry.dwSize = sizeof(entry);
+    DWORD found = 0;
+    if (Process32FirstW(snapshot, &entry)) do {
+        if (_wcsicmp(entry.szExeFile, base) == 0) { found = entry.th32ProcessID; break; }
+    } while (Process32NextW(snapshot, &entry));
+    CloseHandle(snapshot);
+    return found;
+}
 bool SendToDx12Host() {
     if (SendMessageW(g_enable, BM_GETCHECK, 0, 0) != BST_CHECKED) {
-        SetStatus(L"Profile is disabled. Enable it before applying.");
-        return false;
+        SetStatus(L"Profile is disabled. Enable it before applying."); return false;
+    }
+    if (g_game_path.empty()) { SetStatus(L"Choose the running game's executable first."); return false; }
+    const DWORD pid = FindGameProcessId();
+    if (!pid) { SetStatus(L"Game process not found. Start the game, then press Apply."); return false; }
+    wchar_t appPath[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, appPath, MAX_PATH);
+    std::wstring hostPath(appPath);
+    const auto slash = hostPath.find_last_of(L"\\/");
+    hostPath.resize(slash == std::wstring::npos ? 0 : slash + 1);
+    hostPath += L"GameVisualControl-CaptureHost.exe";
+    if (GetFileAttributesW(hostPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        SetStatus(L"Capture host executable is missing beside GameVisualControl.exe."); return false;
+    }
+    STARTUPINFOW si{sizeof(si)}; PROCESS_INFORMATION pi{};
+    std::wstring command = L"\"" + hostPath + L"\"";
+    if (!CreateProcessW(hostPath.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        SetStatus(L"Could not start the capture host."); return false;
+    }
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    if (!WaitNamedPipeW(kPipeName, 8000)) {
+        SetStatus(L"Capture host did not create its control pipe."); return false;
     }
     HANDLE pipe = CreateFileW(kPipeName, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (pipe == INVALID_HANDLE_VALUE) {
-        SetStatus(L"Settings saved. No compatible DX12 game host is connected yet.");
-        return false;
-    }
+    if (pipe == INVALID_HANDLE_VALUE) { SetStatus(L"Could not connect to the capture host."); return false; }
     const auto settings = ReadSettings();
     gvc::ControlMessage message{};
-    message.magic = gvc::kControlMagic;
-    message.version = gvc::kControlVersion;
-    message.bytes = sizeof(message);
-    message.enabled = 1;
-    message.brightness = settings.brightness;
-    message.contrast = settings.contrast;
-    message.saturation = settings.saturation;
-    message.levelPlus = settings.levelPlus;
-    DWORD written = 0;
-    const BOOL ok = WriteFile(pipe, &message, sizeof(message), &written, nullptr);
-    FlushFileBuffers(pipe);
+    message.magic=gvc::kControlMagic; message.version=gvc::kControlVersion; message.bytes=sizeof(message);
+    message.enabled=1; message.brightness=settings.brightness; message.contrast=settings.contrast;
+    message.saturation=settings.saturation; message.levelPlus=settings.levelPlus; message.targetPid=pid;
+    DWORD written=0; const BOOL ok=WriteFile(pipe,&message,sizeof(message),&written,nullptr);
     CloseHandle(pipe);
-    if (!ok || written != sizeof(message)) {
-        SetStatus(L"DX12 host pipe was found, but the settings message could not be delivered.");
-        return false;
-    }
-    SetStatus(L"Settings delivered to the connected DX12 host.");
+    if (!ok || written!=sizeof(message)) { SetStatus(L"Could not send capture settings."); return false; }
+    SetStatus(L"Capture overlay started. Press END to close it.");
     return true;
 }
 void ChooseGame() {

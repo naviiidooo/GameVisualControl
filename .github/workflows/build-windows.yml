@@ -1,12 +1,10 @@
 name: Windows Build
-
 on:
   push:
     branches: [ main, dx12-independent-backend ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: windows-latest
@@ -18,18 +16,19 @@ jobs:
         run: cmake --build build --config Release
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
-      - name: Verify standalone app, DX12 host and backend
+      - name: Verify packaged binaries
         shell: pwsh
         run: |
-          if (!(Test-Path "build/Release/GameVisualControl.exe")) { throw "Standalone app missing" }
-          if (!(Test-Path "build/Release/GameVisualControl-DX12Host.exe")) { throw "DX12 test host missing" }
-          if (!(Test-Path "build/Release/gvc_dx12_backend.lib")) { throw "DX12 backend library missing" }
-      - name: Upload standalone Windows package
+          foreach ($file in @("GameVisualControl.exe","GameVisualControl-DX12Host.exe","GameVisualControl-CaptureHost.exe","gvc_dx12_backend.lib")) {
+            if (!(Test-Path "build/Release/$file")) { throw "Missing $file" }
+          }
+      - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: GameVisualControl-DX12-host-stage3
+          name: GameVisualControl-WGC-capture-overlay
           path: |
             build/Release/GameVisualControl.exe
             build/Release/GameVisualControl-DX12Host.exe
+            build/Release/GameVisualControl-CaptureHost.exe
             build/Release/gvc_dx12_backend.lib
           if-no-files-found: error

@@ -4,7 +4,7 @@ namespace gvc::proxy {
 inline constexpr wchar_t kSettingsMappingName[]=L"Local\\GameVisualControl.Settings";
 inline constexpr std::uint32_t kSettingsMagic=0x32564347;
 #pragma pack(push,1)
-struct SharedSettings {std::uint32_t magic=kSettingsMagic;std::uint32_t version=1;std::uint32_t enabled=0;float brightness=0;float contrast=1;float saturation=1;float levelPlus=0;float exposure=0;float gamma=1;float vibrance=0;float temperature=0;};
+struct SharedSettings {std::uint32_t magic=kSettingsMagic;std::uint32_t version=2;std::uint32_t enabled=0;float brightness=0;float contrast=1;float saturation=1;float levelPlus=0;float exposure=0;float gamma=1;float vibrance=0;float temperature=0;};
 #pragma pack(pop)
 static_assert(sizeof(SharedSettings)==44);
 }

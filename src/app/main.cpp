@@ -18,15 +18,16 @@ constexpr int ID_GAME = 101, ID_SAVE = 102, ID_APPLY = 103, ID_RESET = 104, ID_R
 constexpr int ID_SLIDER_BASE = 200;
 HWND g_window{}, g_game_label{}, g_status{};
 HWND g_sliders[11]{}, g_values[11]{};
+HBRUSH g_backgroundBrush{};
 HANDLE g_settingsMapping{};
 gvc::proxy::SharedSettings* g_sharedSettings{};
 HFONT g_font{};
 std::wstring g_game_path;
 constexpr int kControlCount = 11;
-const wchar_t* kNames[] = {L"Brightness", L"Contrast", L"Saturation", L"LevelPlus", L"Exposure", L"Gamma", L"Vibrance", L"Temperature", L"Red channel (R)", L"Green channel (G)", L"Blue channel (B)"};
-const int kMin[] = {-100, 0, 0, 0, -200, 50, -100, -100, -100, -100, -100};
-const int kMax[] = {100, 200, 200, 100, 200, 200, 100, 100, 100, 100, 100};
-const int kDefaults[] = {100, 100, 100, 0, 0, 100, 0, 0, 0, 0, 0};
+const wchar_t* kNames[] = {L"Brightness", L"Contrast", L"Saturation", L"Sharpness", L"Exposure", L"Gamma", L"Vibrance", L"Temperature", L"Red channel (R)", L"Green channel (G)", L"Blue channel (B)"};
+const int kMin[] = {-100, 0, 0, 0, 0, -200, 50, -100, -100, -100, -100, -100};
+const int kMax[] = {100, 200, 200, 200, 200, 200, 200, 100, 100, 100, 100, 100};
+const int kDefaults[] = {100, 100, 100, 0, 0, 0, 100, 0, 0, 0, 0, 0};
 
 std::wstring ConfigPath() {
     wchar_t appdata[MAX_PATH]{};
@@ -49,7 +50,7 @@ gvc::ImageSettings ReadSettings() {
     s.brightness = SliderValue(0) / 100.0F;
     s.contrast = SliderValue(1) / 100.0F;
     s.saturation = SliderValue(2) / 100.0F;
-    s.levelPlus = SliderValue(3) / 100.0F;
+    s.sharpness = SliderValue(3) / 100.0F;
     s.exposure = SliderValue(4) / 100.0F;
     s.gamma = SliderValue(5) / 100.0F;
     s.vibrance = SliderValue(6) / 100.0F;
@@ -120,10 +121,10 @@ bool ApplyProxy() {
     if(g_game_path.empty()){SetStatus(L"Choose the game's EXE first.");return false;}
     if(!g_sharedSettings&&!InitializeSharedSettings()){SetStatus(L"Could not create the settings channel.");return false;}
     const auto settings=ReadSettings();
-    g_sharedSettings->magic=gvc::proxy::kSettingsMagic;g_sharedSettings->version=3;
+    g_sharedSettings->magic=gvc::proxy::kSettingsMagic;g_sharedSettings->version=4;
     g_sharedSettings->enabled=1u;
     g_sharedSettings->brightness=settings.brightness;g_sharedSettings->contrast=settings.contrast;
-    g_sharedSettings->saturation=settings.saturation;g_sharedSettings->levelPlus=settings.levelPlus;g_sharedSettings->exposure=settings.exposure;g_sharedSettings->gamma=settings.gamma;g_sharedSettings->vibrance=settings.vibrance;g_sharedSettings->temperature=settings.temperature;g_sharedSettings->red=settings.red;g_sharedSettings->green=settings.green;g_sharedSettings->blue=settings.blue;
+    g_sharedSettings->saturation=settings.saturation;g_sharedSettings->sharpness=settings.sharpness;g_sharedSettings->exposure=settings.exposure;g_sharedSettings->gamma=settings.gamma;g_sharedSettings->vibrance=settings.vibrance;g_sharedSettings->temperature=settings.temperature;g_sharedSettings->red=settings.red;g_sharedSettings->green=settings.green;g_sharedSettings->blue=settings.blue;
     wchar_t appPath[MAX_PATH]{};if(!GetModuleFileNameW(nullptr,appPath,MAX_PATH)){SetStatus(L"Could not locate GameVisualControl.exe.");return false;}
     std::wstring source=appPath;auto appSlash=source.find_last_of(L"\\/");source.resize(appSlash==std::wstring::npos?0:appSlash+1);source+=L"dxgi.dll";
     if(GetFileAttributesW(source.c_str())==INVALID_FILE_ATTRIBUTES){SetStatus(L"dxgi.dll is missing beside GameVisualControl.exe.");return false;}
@@ -212,6 +213,18 @@ void AddSlider(int index, int y) {
 }
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     switch (message) {
+    case WM_CTLCOLORSTATIC: {
+        HDC dc = reinterpret_cast<HDC>(wparam);
+        SetTextColor(dc, RGB(226, 232, 240));
+        SetBkColor(dc, RGB(24, 29, 39));
+        return reinterpret_cast<LRESULT>(g_backgroundBrush);
+    }
+    case WM_CTLCOLORBTN: {
+        HDC dc = reinterpret_cast<HDC>(wparam);
+        SetTextColor(dc, RGB(245, 247, 250));
+        SetBkColor(dc, RGB(43, 55, 75));
+        return reinterpret_cast<LRESULT>(g_backgroundBrush);
+    }
     case WM_HSCROLL:
         for (int i = 0; i < kControlCount; ++i) if (reinterpret_cast<HWND>(lparam) == g_sliders[i]) UpdateValue(i);
         return 0;
@@ -234,6 +247,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         if (g_sharedSettings) UnmapViewOfFile(g_sharedSettings);
         if (g_settingsMapping) CloseHandle(g_settingsMapping);
         if (g_font) DeleteObject(g_font);
+        if (g_backgroundBrush) DeleteObject(g_backgroundBrush);
         PostQuitMessage(0);
         return 0;
     }
@@ -250,16 +264,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     wc.hInstance = instance;
     wc.lpszClassName = className;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    wc.hbrBackground = CreateSolidBrush(RGB(24, 29, 39));
+    g_backgroundBrush = static_cast<HBRUSH>(wc.hbrBackground);
     if (!RegisterClassW(&wc)) return 1;
     g_window = CreateWindowExW(WS_EX_CONTROLPARENT, className, L"GameVisualControl",
         WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
-        CW_USEDEFAULT, CW_USEDEFAULT, 500, 1000, nullptr, nullptr, instance, nullptr);
+        CW_USEDEFAULT, CW_USEDEFAULT, 520, 1000, nullptr, nullptr, instance, nullptr);
     if (!g_window) return 1;
-    g_font = CreateFontW(-16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    g_font = CreateFontW(-16, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
         OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-    AddLabel(L"GAME VISUAL CONTROL", 28, 20, 330, 28);
-    AddLabel(L"Independent control panel  |  DX12 backend", 28, 53, 420, 22);
+    AddLabel(L"GAME VISUAL CONTROL", 28, 20, 360, 30);
+    AddLabel(L"IMAGE TUNING  /  DIRECTX 12", 28, 54, 420, 22);
     AddSlider(0, 100);
     AddSlider(1, 164);
     AddSlider(2, 228);
@@ -268,7 +283,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     AddSlider(5, 420);
     AddSlider(6, 484);
     AddSlider(7, 548);
-    AddLabel(L"RGB CHANNEL BALANCE", 28, 592, 300, 22);
+    AddLabel(L"COLOR CHANNEL MIXER", 28, 592, 300, 22);
     AddSlider(8, 612); AddSlider(9, 676); AddSlider(10, 740);
     AddButton(L"Choose game...", ID_GAME, 28, 820, 130);
     g_game_label = CreateWindowExW(0, L"STATIC", L"No game selected",

@@ -15,7 +15,7 @@ cbuffer ColorSettings : register(b0) {
     float Brightness;
     float Contrast;
     float Saturation;
-    float LevelPlus;
+    float Sharpness;
     float Exposure;
     float Gamma;
     float Vibrance;
@@ -47,8 +47,15 @@ float4 PSMain(VertexOutput input) : SV_Target {
     float4 source = SourceTexture.Sample(LinearClamp, input.uv);
     float3 color = (source.rgb - 0.5) * Contrast + 0.5 + Brightness;
     color *= exp2(Exposure);
-    float blackPoint = saturate(LevelPlus) * 0.035;
-    color = saturate((color - blackPoint) / max(1.0 - 2.0 * blackPoint, 0.001));
+    uint textureWidth, textureHeight;
+    SourceTexture.GetDimensions(textureWidth, textureHeight);
+    float2 texel = 1.0 / float2(max(textureWidth, 1u), max(textureHeight, 1u));
+    float3 north = SourceTexture.Sample(LinearClamp, input.uv + float2(0.0, -texel.y)).rgb;
+    float3 south = SourceTexture.Sample(LinearClamp, input.uv + float2(0.0,  texel.y)).rgb;
+    float3 east  = SourceTexture.Sample(LinearClamp, input.uv + float2( texel.x, 0.0)).rgb;
+    float3 west  = SourceTexture.Sample(LinearClamp, input.uv + float2(-texel.x, 0.0)).rgb;
+    float3 localBlur = (north + south + east + west) * 0.25;
+    color += (source.rgb - localBlur) * Sharpness;
     float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
     float chroma = max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b));
     float vibranceAmount = Vibrance * (1.0 - saturate(chroma * 1.6));
@@ -250,7 +257,7 @@ HRESULT Dx12ColorPass::Record(
     constants.brightness = std::clamp(settings.brightness, -1.0F, 1.0F);
     constants.contrast = std::clamp(settings.contrast, 0.0F, 2.0F);
     constants.saturation = std::clamp(settings.saturation, 0.0F, 2.0F);
-    constants.levelPlus = std::clamp(settings.levelPlus, 0.0F, 1.0F);
+    constants.sharpness = std::clamp(settings.sharpness, 0.0F, 2.0F);
     constants.exposure = std::clamp(settings.exposure, -2.0F, 2.0F);
     constants.gamma = std::clamp(settings.gamma, 0.5F, 2.0F);
     constants.vibrance = std::clamp(settings.vibrance, -1.0F, 1.0F);

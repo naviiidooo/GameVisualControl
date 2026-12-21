@@ -25,9 +25,9 @@ HFONT g_font{};
 std::wstring g_game_path;
 constexpr int kControlCount = 11;
 const wchar_t* kNames[] = {L"Brightness", L"Contrast", L"Saturation", L"Sharpness", L"Exposure", L"Gamma", L"Vibrance", L"Temperature", L"Red channel (R)", L"Green channel (G)", L"Blue channel (B)"};
-const int kMin[] = {-100, 0, 0, 0, 0, -200, 50, -100, -100, -100, -100, -100};
-const int kMax[] = {100, 200, 200, 200, 200, 200, 200, 100, 100, 100, 100, 100};
-const int kDefaults[] = {100, 100, 100, 0, 0, 0, 100, 0, 0, 0, 0, 0};
+const int kMin[] = {-100, 0, 0, 0, -200, 50, -100, -100, -100, -100, -100};
+const int kMax[] = {100, 200, 200, 200, 200, 200, 100, 100, 100, 100, 100};
+const int kDefaults[] = {100, 100, 100, 0, 0, 100, 0, 0, 0, 0, 0};
 
 std::wstring ConfigPath() {
     wchar_t appdata[MAX_PATH]{};

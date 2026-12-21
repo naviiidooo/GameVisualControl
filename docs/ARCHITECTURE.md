@@ -1,21 +1,19 @@
 # Architecture
 
 ## Current stage
+- \`GameVisualControl.exe\`: independent Win32 control panel. Settings persist under AppData; no game files or ReShade configuration are touched.
+- \`GameVisualControl-DX12Host.exe\`: standalone D3D12 test host with a real swap chain, frame allocators/fence synchronization, a source texture, and the independent color pass.
+- The test host listens on \`\\\\.\\pipe\\GameVisualControl.DX12\`; the control app sends settings only when Apply is pressed.
+- The DX12 test host renders a fixed-color test surface and applies brightness, contrast, saturation and LevelPlus through the D3D12 shader.
 
-- \`GameVisualControl.exe\`: independent Win32 control panel.
-- Settings persist under the current user's AppData directory; no game files or ReShade configuration are touched.
-- The UI sends a fixed-size, versioned \`ControlMessage\` over \`\\\\.\\pipe\\GameVisualControl.DX12\` only on explicit Apply. There is no periodic polling.
-- \`gvc_dx12_backend\`: native D3D12 color pass for brightness, contrast, saturation and LevelPlus.
+## What this proves — and what it does not
+This stage validates the control protocol, named-pipe receiver, D3D12 device/queue/swap-chain lifecycle, resource barriers, frame synchronization and shader pass in a separate test application. It does **not** inject into, hook, or alter a commercial game's swap chain. A separate, game-specific and permitted integration path is still required before any game can be supported.
 
-## Required next integration
+## Next integration
+A production host needs an explicit supported integration point for a target process and must correctly handle that game's swap chain, queue, frame pacing, resize, HDR/format changes, device removal and shutdown. Do not bypass anti-cheat or modify protected game components. If host initialization fails, the original game rendering path must remain untouched.
 
-A DX12 host must own a supported integration point for the target process and provide the swap chain, device, command queue, frame index/fence, source and destination resources. It must validate the pipe message, maintain a thread-safe settings snapshot, insert the color pass with correct barriers, and restore the game's expected resource states. It must handle resize, device removal, HDR/format changes and shutdown. This host is not part of the current build.
-
-## Performance and safety
-
+## Performance
 - No full-frame CPU readback.
 - No per-frame heap allocations or synchronous file logging in the render path.
-- No background status polling in the UI.
-- No modification of game executables or anti-cheat components; no anti-cheat bypass.
-- If host initialization fails, the original game rendering path must remain untouched.
-- Benchmark GPU time, CPU overhead, frame pacing and latency before claiming performance characteristics.
+- No periodic polling in the control UI.
+- Benchmark GPU time, CPU overhead, frame pacing and latency before making performance claims.

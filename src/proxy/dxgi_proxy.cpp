@@ -45,7 +45,7 @@ HRESULT STDMETHODCALLTYPE LegacyHook(IDXGIFactory* s,IUnknown* d,const DXGI_SWAP
 HRESULT STDMETHODCALLTYPE HwndHook(IDXGIFactory2* s,IUnknown* d,HWND h,const DXGI_SWAP_CHAIN_DESC1* a,const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* b,IDXGIOutput* o,IDXGISwapChain1** r){HRESULT x=oldHwnd(s,d,h,a,b,o,r);if(SUCCEEDED(x)&&r&&*r)HookSwap(*r,d);return x;}
 HRESULT STDMETHODCALLTYPE CoreHook(IDXGIFactory2* s,IUnknown* d,IUnknown* w,const DXGI_SWAP_CHAIN_DESC1* a,IDXGIOutput* o,IDXGISwapChain1** r){HRESULT x=oldCore(s,d,w,a,o,r);if(SUCCEEDED(x)&&r&&*r)HookSwap(*r,d);return x;}
 HRESULT STDMETHODCALLTYPE CompHook(IDXGIFactory2* s,IUnknown* d,const DXGI_SWAP_CHAIN_DESC1* a,IDXGIOutput* o,IDXGISwapChain1** r){HRESULT x=oldComp(s,d,a,o,r);if(SUCCEEDED(x)&&r&&*r)HookSwap(*r,d);return x;}
-void Settings(gvc::graphics::Dx12ColorPass::Settings& s,bool& on){if(!shared){mapHandle=OpenFileMappingW(FILE_MAP_READ,FALSE,gvc::proxy::kSettingsMappingName);if(mapHandle)shared=(const volatile gvc::proxy::SharedSettings*)MapViewOfFile(mapHandle,FILE_MAP_READ,0,0,sizeof(*shared));}if(shared&&shared->magic==gvc::proxy::kSettingsMagic&&shared->version==5){
+void Settings(gvc::graphics::Dx12ColorPass::Settings& s,bool& on){if(!shared){mapHandle=OpenFileMappingW(FILE_MAP_READ|FILE_MAP_WRITE,FALSE,gvc::proxy::kSettingsMappingName);if(mapHandle)shared=(const volatile gvc::proxy::SharedSettings*)MapViewOfFile(mapHandle,FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(*shared));}if(shared&&shared->magic==gvc::proxy::kSettingsMagic&&shared->version==5){
     const volatile LONG* sequence=reinterpret_cast<const volatile LONG*>(&shared->sequence);
     for(int attempt=0;attempt<100;++attempt){
         LONG before=InterlockedCompareExchange(const_cast<volatile LONG*>(sequence),0,0);

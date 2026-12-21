@@ -7,7 +7,7 @@ struct ImageSettings {
     float brightness = 0.0F; // [-1, 1]
     float contrast = 1.0F;   // [0, 2]
     float saturation = 1.0F; // [0, 2]
-    float levelPlus = 0.0F;  // [0, 1]
+    float sharpness = 0.0F;  // [0, 2]
     float exposure = 0.0F;   // [-2, 2] EV
     float gamma = 1.0F;      // [0.5, 2]
     float vibrance = 0.0F;   // [-1, 1]

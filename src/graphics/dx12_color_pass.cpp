@@ -16,6 +16,10 @@ cbuffer ColorSettings : register(b0) {
     float Contrast;
     float Saturation;
     float LevelPlus;
+    float Exposure;
+    float Gamma;
+    float Vibrance;
+    float Temperature;
 };
 
 struct VertexOutput {
@@ -39,10 +43,17 @@ VertexOutput VSMain(uint vertexId : SV_VertexID) {
 float4 PSMain(VertexOutput input) : SV_Target {
     float4 source = SourceTexture.Sample(LinearClamp, input.uv);
     float3 color = (source.rgb - 0.5) * Contrast + 0.5 + Brightness;
-    float luminance = dot(color, float3(0.2126, 0.7152, 0.0722));
-    color = lerp(luminance.xxx, color, Saturation);
+    color *= exp2(Exposure);
     float blackPoint = saturate(LevelPlus) * 0.035;
     color = saturate((color - blackPoint) / max(1.0 - 2.0 * blackPoint, 0.001));
+    float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
+    float chroma = max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b));
+    float vibranceAmount = Vibrance * (1.0 - saturate(chroma * 1.6));
+    color = lerp(luma.xxx, color, max(0.0, Saturation + vibranceAmount));
+    float3 warm = float3(1.0 + max(Temperature, 0.0) * 0.12, 1.0, 1.0 - max(Temperature, 0.0) * 0.12);
+    float3 cool = float3(1.0 - max(-Temperature, 0.0) * 0.12, 1.0, 1.0 + max(-Temperature, 0.0) * 0.12);
+    color *= lerp(cool, warm, step(0.0, Temperature));
+    color = pow(max(color, 0.0), 1.0 / max(Gamma, 0.01));
     return float4(color, source.a);
 }
 )";
@@ -236,6 +247,10 @@ HRESULT Dx12ColorPass::Record(
     constants.contrast = std::clamp(settings.contrast, 0.0F, 2.0F);
     constants.saturation = std::clamp(settings.saturation, 0.0F, 2.0F);
     constants.levelPlus = std::clamp(settings.levelPlus, 0.0F, 1.0F);
+    constants.exposure = std::clamp(settings.exposure, -2.0F, 2.0F);
+    constants.gamma = std::clamp(settings.gamma, 0.5F, 2.0F);
+    constants.vibrance = std::clamp(settings.vibrance, -1.0F, 1.0F);
+    constants.temperature = std::clamp(settings.temperature, -1.0F, 1.0F);
 
     ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
     commandList->SetDescriptorHeaps(1, heaps);

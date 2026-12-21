@@ -17,10 +17,9 @@
 #include <cstring>
 #include "app/control_protocol.hpp"
 using Microsoft::WRL::ComPtr;
-using namespace winrt;
-using namespace Windows::Graphics::Capture;
-using namespace Windows::Graphics::DirectX;
-using namespace Windows::Graphics::DirectX::Direct3D11;
+namespace WGC = winrt::Windows::Graphics::Capture;
+namespace WDX = winrt::Windows::Graphics::DirectX;
+namespace WDX11 = winrt::Windows::Graphics::DirectX::Direct3D11;
 namespace {
 constexpr wchar_t kPipe[]=L"\\\\.\\pipe\\GameVisualControl.DX12";
 std::mutex frameMutex;
@@ -82,7 +81,7 @@ struct WindowSearch{DWORD pid;HWND hwnd;};
 BOOL CALLBACK FindWindowForPid(HWND h,LPARAM value){auto*f=reinterpret_cast<WindowSearch*>(value);DWORD p=0;GetWindowThreadProcessId(h,&p);if(p==f->pid&&IsWindowVisible(h)&&GetWindow(h,GW_OWNER)==nullptr){f->hwnd=h;return FALSE;}return TRUE;}
 }
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
- try{init_apartment(apartment_type::multi_threaded);}catch(...){return 2;}
+ try{winrt::init_apartment(winrt::apartment_type::multi_threaded);}catch(...){return 2;}
  HANDLE pipe=CreateNamedPipeW(kPipe,PIPE_ACCESS_INBOUND,PIPE_TYPE_MESSAGE|PIPE_READMODE_MESSAGE|PIPE_WAIT,1,sizeof(gvc::ControlMessage),sizeof(gvc::ControlMessage),0,nullptr);
  if(pipe==INVALID_HANDLE_VALUE)return 3;
  BOOL conn=ConnectNamedPipe(pipe,nullptr)?TRUE:(GetLastError()==ERROR_PIPE_CONNECTED);gvc::ControlMessage cfg{};DWORD got=0;
@@ -90,18 +89,18 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
  DisconnectNamedPipe(pipe);CloseHandle(pipe);if(!ok||!cfg.targetPid)return 4;
  WindowSearch search{cfg.targetPid,nullptr};EnumWindows(FindWindowForPid,reinterpret_cast<LPARAM>(&search));HWND game=search.hwnd;if(!game)return 5;
  RECT cr{};GetClientRect(game,&cr);POINT pt{0,0};ClientToScreen(game,&pt);UINT w=std::max(1L,cr.right-cr.left),h=std::max(1L,cr.bottom-cr.top);
- WNDCLASSW wc{};wc.lpfnWndProc=DefWindowProcW;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"GVCWgcOverlay";RegisterClassW(&wc);
+ WNDCLASSW wc{};wc.lpfnWndProc=[](HWND h,UINT m,WPARAM w,LPARAM l)->LRESULT{if(m==WM_NCHITTEST)return HTTRANSPARENT;return DefWindowProcW(h,m,w,l);};wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"GVCWgcOverlay";RegisterClassW(&wc);
  HWND overlay=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,wc.lpszClassName,L"",WS_POPUP,pt.x,pt.y,w,h,nullptr,nullptr,wc.hInstance,nullptr);
  if(!overlay||!InitD3D(overlay,w,h))return 6;
  SetWindowDisplayAffinity(overlay,WDA_EXCLUDEFROMCAPTURE);ShowWindow(overlay,SW_SHOWNOACTIVATE);
  try{
-  auto interop=get_activation_factory<GraphicsCaptureItem,IGraphicsCaptureItemInterop>();GraphicsCaptureItem item{nullptr};
-  check_hresult(interop->CreateForWindow(game,guid_of<GraphicsCaptureItem>(),put_abi(item)));
-  ComPtr<IDXGIDevice> dxgi;check_hresult(device.As(&dxgi));com_ptr<IInspectable> inspectable;
-  check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(),inspectable.put()));IDirect3DDevice winDevice=inspectable.as<IDirect3DDevice>();
-  auto pool=Direct3D11CaptureFramePool::CreateFreeThreaded(winDevice,DirectXPixelFormat::B8G8R8A8UIntNormalized,2,item.Size());
+  auto interop=winrt::get_activation_factory<WGC::GraphicsCaptureItem,IGraphicsCaptureItemInterop>();WGC::GraphicsCaptureItem item{nullptr};
+  winrt::check_hresult(interop->CreateForWindow(game,winrt::guid_of<WGC::GraphicsCaptureItem>(),winrt::put_abi(item)));
+  ComPtr<IDXGIDevice> dxgi;check_hresult(device.As(&dxgi));winrt::com_ptr<IInspectable> inspectable;
+  winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(),inspectable.put()));WDX11::IDirect3DDevice winDevice=inspectable.as<WDX11::IDirect3DDevice>();
+  auto pool=WGC::Direct3D11CaptureFramePool::CreateFreeThreaded(winDevice,WDX::DirectXPixelFormat::B8G8R8A8UIntNormalized,2,item.Size());
   auto session=pool.CreateCaptureSession(item);
-  pool.FrameArrived([&](auto const& sender,auto const&){auto f=sender.TryGetNextFrame();if(!f)return;auto access=f.Surface().as<IDirect3DDxgiInterfaceAccess>();ComPtr<ID3D11Texture2D> tex;if(SUCCEEDED(access->GetInterface(IID_PPV_ARGS(&tex)))){std::lock_guard lock(frameMutex);latestFrame=tex;}});
+  pool.FrameArrived([&](auto const& sender,auto const&){auto f=sender.TryGetNextFrame();if(!f)return;auto access=f.Surface().as<::IDirect3DDxgiInterfaceAccess>();ComPtr<ID3D11Texture2D> tex;if(SUCCEEDED(access->GetInterface(IID_PPV_ARGS(&tex)))){std::lock_guard lock(frameMutex);latestFrame=tex;}});
   session.StartCapture();MSG m{};
   while(IsWindow(game)&&IsWindow(overlay)){
    RECT r{};GetClientRect(game,&r);POINT p{0,0};ClientToScreen(game,&p);UINT nw=std::max(1L,r.right-r.left),nh=std::max(1L,r.bottom-r.top);

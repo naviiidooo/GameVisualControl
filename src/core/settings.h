@@ -12,6 +12,7 @@ struct ImageSettings {
     float gamma = 1.0F;      // [0.5, 2]
     float vibrance = 0.0F;   // [-1, 1]
     float temperature = 0.0F;// [-1, 1]
+    float red = 1.0F, green = 1.0F, blue = 1.0F; // per-channel gain [0, 2]
 
     void clamp() noexcept;
     [[nodiscard]] bool isNeutral() const noexcept;

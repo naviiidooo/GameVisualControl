@@ -14,7 +14,7 @@
 
 namespace fs = std::filesystem;
 namespace {
-constexpr int ID_GAME = 101, ID_SAVE = 102, ID_APPLY = 103, ID_RESET = 104;
+constexpr int ID_GAME = 101, ID_SAVE = 102, ID_APPLY = 103, ID_RESET = 104, ID_REMOVE = 105;
 constexpr int ID_SLIDER_BASE = 200;
 HWND g_window{}, g_game_label{}, g_status{}, g_enable{};
 HWND g_sliders[4]{}, g_values[4]{};
@@ -93,6 +93,19 @@ DWORD FindGameProcessId() {
     CloseHandle(snapshot);
     return found;
 }
+
+bool RemoveProxy() {
+    if(g_game_path.empty()){SetStatus(L"Choose the game's EXE first.");return false;}
+    wchar_t appPath[MAX_PATH]{};if(!GetModuleFileNameW(nullptr,appPath,MAX_PATH)){SetStatus(L"Could not locate GameVisualControl.exe.");return false;}
+    std::wstring source=appPath;auto a=source.find_last_of(L"\\/");source.resize(a==std::wstring::npos?0:a+1);source+=L"dxgi.dll";
+    std::wstring destination=g_game_path;auto b=destination.find_last_of(L"\\/");destination.resize(b==std::wstring::npos?0:b+1);destination+=L"dxgi.dll";
+    if(GetFileAttributesW(destination.c_str())==INVALID_FILE_ATTRIBUTES){SetStatus(L"No dxgi.dll is installed in this game folder.");return false;}
+    if(GetFileAttributesW(source.c_str())==INVALID_FILE_ATTRIBUTES||!SameFileContents(source,destination)){SetStatus(L"Not removed: this dxgi.dll is not an exact match for the current GameVisualControl proxy.");return false;}
+    if(FindGameProcessId()!=0){SetStatus(L"Close the game before removing its DXGI proxy.");return false;}
+    if(!DeleteFileW(destination.c_str())){SetStatus(L"Could not remove dxgi.dll. Check folder permissions.");return false;}
+    SetStatus(L"GameVisualControl DXGI proxy removed.");return true;
+}
+
 void ChooseGame() {
     wchar_t file[MAX_PATH]{};
     OPENFILENAMEW dialog{};
@@ -146,6 +159,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         case ID_GAME: ChooseGame(); return 0;
         case ID_SAVE: SaveSettings(); SetStatus(L"Settings saved locally."); return 0;
         case ID_APPLY: SaveSettings(); ApplyProxy(); return 0;
+        case ID_REMOVE: RemoveProxy(); return 0;
         case ID_RESET:
             for (int i = 0; i < 4; ++i) {
                 SendMessageW(g_sliders[i], TBM_SETPOS, TRUE, kDefaults[i]);
@@ -199,7 +213,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     SendMessageW(g_game_label, WM_SETFONT, reinterpret_cast<WPARAM>(g_font), TRUE);
     AddButton(L"Reset", ID_RESET, 28, 510, 90);
     AddButton(L"Save", ID_SAVE, 130, 510, 90);
-    AddButton(L"Apply", ID_APPLY, 232, 510, 130);
+    AddButton(L"Apply", ID_APPLY, 232, 510, 120);
+    AddButton(L"Remove DLL", ID_REMOVE, 362, 510, 108);
     g_status = CreateWindowExW(0, L"STATIC",
         L"Select a game, Apply to install the DX12 proxy, then launch the game.",
         WS_CHILD | WS_VISIBLE | SS_LEFT, 28, 552, 430, 38, g_window, nullptr, instance, nullptr);

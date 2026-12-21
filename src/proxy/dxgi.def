@@ -1,7 +1,7 @@
 LIBRARY dxgi
 EXPORTS
- CreateDXGIFactory
- CreateDXGIFactory1
- CreateDXGIFactory2
- DXGIDeclareAdapterRemovalSupport
- DXGIGetDebugInterface1
+ CreateDXGIFactory=GVC_CreateDXGIFactory
+ CreateDXGIFactory1=GVC_CreateDXGIFactory1
+ CreateDXGIFactory2=GVC_CreateDXGIFactory2
+ DXGIDeclareAdapterRemovalSupport=GVC_DXGIDeclareAdapterRemovalSupport
+ DXGIGetDebugInterface1=GVC_DXGIGetDebugInterface1

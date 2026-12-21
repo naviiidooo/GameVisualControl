@@ -27,6 +27,7 @@ public:
     Dx12ColorPass(const Dx12ColorPass&) = delete;
     Dx12ColorPass& operator=(const Dx12ColorPass&) = delete;
 
+    void Reset() noexcept;
     [[nodiscard]] HRESULT Initialize(
         ID3D12Device* device,
         DXGI_FORMAT shaderResourceFormat,

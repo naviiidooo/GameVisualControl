@@ -19,16 +19,17 @@ jobs:
       - name: Verify packaged binaries
         shell: pwsh
         run: |
-          foreach ($file in @("GameVisualControl.exe","GameVisualControl-DX12Host.exe","GameVisualControl-CaptureHost.exe","gvc_dx12_backend.lib")) {
+          foreach ($file in @("GameVisualControl.exe","GameVisualControl-DX12Host.exe","GameVisualControl-CaptureHost.exe","dxgi.dll","gvc_dx12_backend.lib")) {
             if (!(Test-Path "build/Release/$file")) { throw "Missing $file" }
           }
       - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: GameVisualControl-WGC-capture-overlay
+          name: GameVisualControl-DX12-proxy-experimental
           path: |
             build/Release/GameVisualControl.exe
             build/Release/GameVisualControl-DX12Host.exe
             build/Release/GameVisualControl-CaptureHost.exe
+            build/Release/dxgi.dll
             build/Release/gvc_dx12_backend.lib
           if-no-files-found: error

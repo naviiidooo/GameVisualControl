@@ -58,13 +58,14 @@ HRESULT CompileShader(const char* entry, const char* target,
 
 } // namespace
 
-Dx12ColorPass::~Dx12ColorPass() {
-    for (std::size_t i = 0; i < FrameCount; ++i) {
-        if (m_constantsBuffers[i] && m_mappedConstants[i]) {
-            m_constantsBuffers[i]->Unmap(0, nullptr);
-            m_mappedConstants[i] = nullptr;
-        }
+Dx12ColorPass::~Dx12ColorPass() { Reset(); }
+void Dx12ColorPass::Reset() noexcept {
+    for (std::size_t i=0;i<FrameCount;++i) {
+        if (m_constantsBuffers[i] && m_mappedConstants[i]) m_constantsBuffers[i]->Unmap(0,nullptr);
+        m_mappedConstants[i]=nullptr; m_constantsBuffers[i].Reset();
     }
+    m_pipeline.Reset(); m_rootSignature.Reset(); m_srvHeap.Reset(); m_device.Reset();
+    m_shaderResourceFormat=DXGI_FORMAT_UNKNOWN; m_srvDescriptorSize=0;
 }
 
 HRESULT Dx12ColorPass::Initialize(

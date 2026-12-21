@@ -20,6 +20,10 @@ public:
         float contrast = 1.0F;   // [0, 2]
         float saturation = 1.0F; // [0, 2]
         float levelPlus = 0.0F;  // [0, 1]
+        float exposure = 0.0F;   // [-2, 2] EV
+        float gamma = 1.0F;      // [0.5, 2]
+        float vibrance = 0.0F;   // [-1, 1]
+        float temperature = 0.0F;// [-1, 1]
     };
 
     Dx12ColorPass() = default;
@@ -57,7 +61,11 @@ private:
         float contrast;
         float saturation;
         float levelPlus;
-        float padding[60]{};
+        float exposure;
+        float gamma;
+        float vibrance;
+        float temperature;
+        float padding[56]{};
     };
     static_assert(sizeof(Constants) == 256);
 

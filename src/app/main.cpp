@@ -7,6 +7,7 @@
 #include <string>
 #include <tlhelp32.h>
 #include <cwchar>
+#include <cstring>
 
 #include "core/settings.h"
 #include "app/control_protocol.hpp"

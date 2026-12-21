@@ -18,13 +18,16 @@ jobs:
         run: cmake --build build --config Release
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
-      - name: Verify DX12 backend
+      - name: Verify standalone app and DX12 backend
         shell: pwsh
         run: |
+          if (!(Test-Path "build/Release/GameVisualControl.exe")) { throw "Standalone app missing" }
           if (!(Test-Path "build/Release/gvc_dx12_backend.lib")) { throw "DX12 backend library missing" }
-      - name: Upload DX12 backend stage 1
+      - name: Upload standalone Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: GameVisualControl-DX12-backend-stage1
-          path: build/Release/gvc_dx12_backend.lib
+          name: GameVisualControl-Windows-standalone-stage2
+          path: |
+            build/Release/GameVisualControl.exe
+            build/Release/gvc_dx12_backend.lib
           if-no-files-found: error

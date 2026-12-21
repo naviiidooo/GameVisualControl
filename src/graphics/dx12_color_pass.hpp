@@ -24,6 +24,7 @@ public:
         float gamma = 1.0F;      // [0.5, 2]
         float vibrance = 0.0F;   // [-1, 1]
         float temperature = 0.0F;// [-1, 1]
+        float red = 1.0F, green = 1.0F, blue = 1.0F;
     };
 
     Dx12ColorPass() = default;
@@ -65,7 +66,8 @@ private:
         float gamma;
         float vibrance;
         float temperature;
-        float padding[56]{};
+        float red, green, blue;
+        float padding[53]{};
     };
     static_assert(sizeof(Constants) == 256);
 

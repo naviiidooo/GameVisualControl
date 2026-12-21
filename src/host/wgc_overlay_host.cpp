@@ -20,6 +20,14 @@ using Microsoft::WRL::ComPtr;
 namespace WGC = winrt::Windows::Graphics::Capture;
 namespace WDX = winrt::Windows::Graphics::DirectX;
 namespace WDX11 = winrt::Windows::Graphics::DirectX::Direct3D11;
+
+// The SDK interop header does not expose this COM interface consistently
+// across Windows SDK revisions. Declare its documented ABI and IID locally.
+MIDL_INTERFACE("A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1")
+GvcDirect3DDxgiInterfaceAccess : public IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE GetInterface(REFIID iid, void** value) = 0;
+};
+
 namespace {
 constexpr wchar_t kPipe[]=L"\\\\.\\pipe\\GameVisualControl.DX12";
 std::mutex frameMutex;
@@ -100,7 +108,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
   winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(),inspectable.put()));WDX11::IDirect3DDevice winDevice=inspectable.as<WDX11::IDirect3DDevice>();
   auto pool=WGC::Direct3D11CaptureFramePool::CreateFreeThreaded(winDevice,WDX::DirectXPixelFormat::B8G8R8A8UIntNormalized,2,item.Size());
   auto session=pool.CreateCaptureSession(item);
-  pool.FrameArrived([&](auto const& sender,auto const&){auto f=sender.TryGetNextFrame();if(!f)return;auto access=f.Surface().as<::IDirect3DDxgiInterfaceAccess>();ComPtr<ID3D11Texture2D> tex;if(SUCCEEDED(access->GetInterface(IID_PPV_ARGS(&tex)))){std::lock_guard lock(frameMutex);latestFrame=tex;}});
+  pool.FrameArrived([&](auto const& sender,auto const&){auto f=sender.TryGetNextFrame();if(!f)return;auto access=f.Surface().as<GvcDirect3DDxgiInterfaceAccess>();ComPtr<ID3D11Texture2D> tex;if(SUCCEEDED(access->GetInterface(IID_PPV_ARGS(&tex)))){std::lock_guard lock(frameMutex);latestFrame=tex;}});
   session.StartCapture();MSG m{};
   while(IsWindow(game)&&IsWindow(overlay)){
    RECT r{};GetClientRect(game,&r);POINT p{0,0};ClientToScreen(game,&p);UINT nw=std::max(1L,r.right-r.left),nh=std::max(1L,r.bottom-r.top);

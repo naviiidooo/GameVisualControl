@@ -1,10 +1,12 @@
 name: Windows Build
+
 on:
   push:
-    branches: [ main ]
+    branches: [ main, dx12-independent-backend ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: windows-latest
@@ -17,14 +19,17 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
       - name: Verify package
+        shell: pwsh
         run: |
           if (!(Test-Path "build/Release/GameVisualControl.exe")) { throw "EXE missing" }
-          if (!(Test-Path "build/Release/effects/GameVisualControl.fx")) { throw "Shader missing" }
-      - name: Upload application package
+          if (!(Test-Path "build/Release/gvc_dx12_backend.lib")) { throw "DX12 backend library missing" }
+          if (!(Test-Path "build/Release/effects/GameVisualControl.fx")) { throw "Legacy ReShade shader missing from UI package" }
+      - name: Upload application and backend package
         uses: actions/upload-artifact@v4
         with:
-          name: GameVisualControl-Windows
+          name: GameVisualControl-Windows-DX12-stage1
           path: |
             build/Release/GameVisualControl.exe
+            build/Release/gvc_dx12_backend.lib
             build/Release/effects/GameVisualControl.fx
           if-no-files-found: error

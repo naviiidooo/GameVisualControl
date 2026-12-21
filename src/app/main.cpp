@@ -268,6 +268,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     AddSlider(5, 420);
     AddSlider(6, 484);
     AddSlider(7, 548);
+    AddLabel(L"RGB CHANNEL BALANCE", 28, 592, 300, 22);
     AddSlider(8, 612); AddSlider(9, 676); AddSlider(10, 740);
     AddButton(L"Choose game...", ID_GAME, 28, 820, 130);
     g_game_label = CreateWindowExW(0, L"STATIC", L"No game selected",

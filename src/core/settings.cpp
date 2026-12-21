@@ -18,6 +18,9 @@ void ImageSettings::clamp() noexcept {
     gamma = std::clamp(finiteOr(gamma, 1.0F), 0.5F, 2.0F);
     vibrance = std::clamp(finiteOr(vibrance, 0.0F), -1.0F, 1.0F);
     temperature = std::clamp(finiteOr(temperature, 0.0F), -1.0F, 1.0F);
+    red = std::clamp(finiteOr(red, 1.0F), 0.0F, 2.0F);
+    green = std::clamp(finiteOr(green, 1.0F), 0.0F, 2.0F);
+    blue = std::clamp(finiteOr(blue, 1.0F), 0.0F, 2.0F);
 }
 
 bool ImageSettings::isNeutral() const noexcept {

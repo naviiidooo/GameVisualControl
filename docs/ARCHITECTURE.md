@@ -1,19 +1,20 @@
 # Architecture
 
-## Current stage
-- \`GameVisualControl.exe\`: independent Win32 control panel. Settings persist under AppData; no game files or ReShade configuration are touched.
-- \`GameVisualControl-DX12Host.exe\`: standalone D3D12 test host with a real swap chain, frame allocators/fence synchronization, a source texture, and the independent color pass.
-- The test host listens on \`\\\\.\\pipe\\GameVisualControl.DX12\`; the control app sends settings only when Apply is pressed.
-- The DX12 test host renders a fixed-color test surface and applies brightness, contrast, saturation and LevelPlus through the D3D12 shader.
+## Native DX12 proxy
+- `GameVisualControl.exe` is the control panel. It stores slider values in the user's AppData folder and publishes active settings through a small named shared-memory mapping.
+- `dxgi.dll` is an x64 DXGI proxy installed beside the selected game's executable. The installer refuses to overwrite a different existing `dxgi.dll`; it only recognizes an existing copy when its bytes exactly match the packaged proxy.
+- The proxy loads the operating system DXGI from the Windows System directory, intercepts DXGI factory swap-chain creation, and hooks the D3D12 swap chain's `Present` and `ResizeBuffers` methods.
+- When a supported D3D12 queue and SDR swap chain are detected, it records a GPU-only color pass before Present: backbuffer copy to a private texture, Brightness/Contrast/Saturation/LevelPlus shader, then restore the backbuffer to PRESENT.
+- No Windows Graphics Capture, separate overlay window, CPU frame readback, ReShade, or shader-file copying is used by this path.
 
-## What this proves — and what it does not
-This stage validates the control protocol, named-pipe receiver, D3D12 device/queue/swap-chain lifecycle, resource barriers, frame synchronization and shader pass in a separate test application. It does **not** inject into, hook, or alter a commercial game's swap chain. A separate, game-specific and permitted integration path is still required before any game can be supported.
+## Compatibility and safety
+- Initial support is limited to single-sample SDR RGBA8/BGRA8 D3D12 swap chains with a direct command queue. HDR, MSAA, unusual formats, multi-swapchain games, and alternate present paths are not yet supported.
+- A local DXGI proxy only loads in games that resolve `dxgi.dll` through the normal DLL search path. Some titles use a different loading route.
+- Do not install this proxy in games protected by anti-cheat or other integrity systems. No anti-cheat bypass is implemented or intended.
+- The installer never overwrites an unrelated existing `dxgi.dll`. Close the game before first installation. Keep GameVisualControl open while playing so the shared settings remain available.
+- If a game fails to launch or renders incorrectly, close it and remove only the GameVisualControl proxy copy from that game's folder. Never delete or replace an unrelated pre-existing DXGI file.
 
-## Next integration
-A production host needs an explicit supported integration point for a target process and must correctly handle that game's swap chain, queue, frame pacing, resize, HDR/format changes, device removal and shutdown. Do not bypass anti-cheat or modify protected game components. If host initialization fails, the original game rendering path must remain untouched.
-
-## Performance
-- No full-frame CPU readback.
-- No per-frame heap allocations or synchronous file logging in the render path.
-- No periodic polling in the control UI.
-- Benchmark GPU time, CPU overhead, frame pacing and latency before making performance claims.
+## Performance and validation
+- The render path uses GPU copy/draw operations only; no full-frame CPU readback.
+- A three-slot fence ring protects allocator and constant-buffer reuse. The proxy does not run a background polling loop.
+- Build success proves compilation and the existing unit tests only. It does not prove compatibility with a specific game. Validate image changes, frame pacing, resize/minimize behavior, and clean shutdown in the target game before describing it as production-ready.

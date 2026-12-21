@@ -10,6 +10,7 @@
 
 #include "core/settings.h"
 #include "app/control_protocol.hpp"
+#include "proxy/shared_settings.hpp"
 
 namespace fs = std::filesystem;
 namespace {
@@ -18,6 +19,8 @@ constexpr int ID_SLIDER_BASE = 200;
 constexpr wchar_t kPipeName[] = L"\\\\.\\pipe\\GameVisualControl.DX12";
 HWND g_window{}, g_game_label{}, g_status{}, g_enable{};
 HWND g_sliders[4]{}, g_values[4]{};
+HANDLE g_settingsMapping{};
+gvc::proxy::SharedSettings* g_sharedSettings{};
 HFONT g_font{};
 std::wstring g_game_path;
 const wchar_t* kNames[] = {L"Brightness", L"Contrast", L"Saturation", L"LevelPlus"};
@@ -129,6 +132,48 @@ bool SendToDx12Host() {
     SetStatus(L"Capture overlay started. Press END to close it.");
     return true;
 }
+
+bool SameFileContents(const std::wstring& a, const std::wstring& b) {
+    HANDLE fa=CreateFileW(a.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    HANDLE fb=CreateFileW(b.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(fa==INVALID_HANDLE_VALUE||fb==INVALID_HANDLE_VALUE){if(fa!=INVALID_HANDLE_VALUE)CloseHandle(fa);if(fb!=INVALID_HANDLE_VALUE)CloseHandle(fb);return false;}
+    LARGE_INTEGER sa{},sb{};bool same=GetFileSizeEx(fa,&sa)&&GetFileSizeEx(fb,&sb)&&sa.QuadPart==sb.QuadPart;
+    char ba[8192]{},bb[8192]{};DWORD ra=0,rb=0;
+    while(same){BOOL oka=ReadFile(fa,ba,sizeof(ba),&ra,nullptr),okb=ReadFile(fb,bb,sizeof(bb),&rb,nullptr);if(!oka||!okb||ra!=rb){same=false;break;}if(!ra)break;if(memcmp(ba,bb,ra)!=0){same=false;break;}}
+    CloseHandle(fa);CloseHandle(fb);return same;
+}
+bool InitializeSharedSettings() {
+    g_settingsMapping=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(gvc::proxy::SharedSettings),gvc::proxy::kSettingsMappingName);
+    if(!g_settingsMapping)return false;
+    g_sharedSettings=static_cast<gvc::proxy::SharedSettings*>(MapViewOfFile(g_settingsMapping,FILE_MAP_ALL_ACCESS,0,0,sizeof(gvc::proxy::SharedSettings)));
+    if(!g_sharedSettings)return false;
+    *g_sharedSettings=gvc::proxy::SharedSettings{};
+    return true;
+}
+bool ApplyProxy() {
+    if(g_game_path.empty()){SetStatus(L"Choose the game's EXE first.");return false;}
+    if(!g_sharedSettings&&!InitializeSharedSettings()){SetStatus(L"Could not create the settings channel.");return false;}
+    const auto settings=ReadSettings();
+    g_sharedSettings->magic=gvc::proxy::kSettingsMagic;g_sharedSettings->version=1;
+    g_sharedSettings->enabled=SendMessageW(g_enable,BM_GETCHECK,0,0)==BST_CHECKED?1u:0u;
+    g_sharedSettings->brightness=settings.brightness;g_sharedSettings->contrast=settings.contrast;
+    g_sharedSettings->saturation=settings.saturation;g_sharedSettings->levelPlus=settings.levelPlus;
+    wchar_t appPath[MAX_PATH]{};if(!GetModuleFileNameW(nullptr,appPath,MAX_PATH)){SetStatus(L"Could not locate GameVisualControl.exe.");return false;}
+    std::wstring source=appPath;auto appSlash=source.find_last_of(L"\\/");source.resize(appSlash==std::wstring::npos?0:appSlash+1);source+=L"dxgi.dll";
+    if(GetFileAttributesW(source.c_str())==INVALID_FILE_ATTRIBUTES){SetStatus(L"dxgi.dll is missing beside GameVisualControl.exe.");return false;}
+    std::wstring destination=g_game_path;auto gameSlash=destination.find_last_of(L"\\/");destination.resize(gameSlash==std::wstring::npos?0:gameSlash+1);destination+=L"dxgi.dll";
+    const DWORD attrs=GetFileAttributesW(destination.c_str());
+    if(attrs!=INVALID_FILE_ATTRIBUTES){
+        if(!SameFileContents(source,destination)){SetStatus(L"An existing dxgi.dll was found. It was not overwritten.");return false;}
+        SetStatus(L"GameVisualControl DXGI proxy is installed. Keep this app open and launch/restart the game.");
+        return true;
+    }
+    if(FindGameProcessId()!=0){SetStatus(L"Close the game first. Apply again, then launch it.");return false;}
+    if(!CopyFileW(source.c_str(),destination.c_str(),TRUE)){SetStatus(L"Could not install dxgi.dll. Check game-folder permissions.");return false;}
+    SetStatus(L"DX12 proxy installed. Keep GameVisualControl open, then launch the game.");
+    return true;
+}
+
 void ChooseGame() {
     wchar_t file[MAX_PATH]{};
     OPENFILENAMEW dialog{};
@@ -181,7 +226,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         switch (LOWORD(wparam)) {
         case ID_GAME: ChooseGame(); return 0;
         case ID_SAVE: SaveSettings(); SetStatus(L"Settings saved locally."); return 0;
-        case ID_APPLY: SaveSettings(); SendToDx12Host(); return 0;
+        case ID_APPLY: SaveSettings(); ApplyProxy(); return 0;
         case ID_RESET:
             for (int i = 0; i < 4; ++i) {
                 SendMessageW(g_sliders[i], TBM_SETPOS, TRUE, kDefaults[i]);
@@ -192,6 +237,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         }
         break;
     case WM_DESTROY:
+        if (g_sharedSettings) UnmapViewOfFile(g_sharedSettings);
+        if (g_settingsMapping) CloseHandle(g_settingsMapping);
         if (g_font) DeleteObject(g_font);
         PostQuitMessage(0);
         return 0;
@@ -235,10 +282,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     AddButton(L"Save", ID_SAVE, 130, 510, 90);
     AddButton(L"Apply", ID_APPLY, 232, 510, 130);
     g_status = CreateWindowExW(0, L"STATIC",
-        L"Select a game, adjust the image, then Apply when a compatible host is available.",
+        L"Select a game, Apply to install the DX12 proxy, then launch the game.",
         WS_CHILD | WS_VISIBLE | SS_LEFT, 28, 552, 430, 38, g_window, nullptr, instance, nullptr);
     SendMessageW(g_status, WM_SETFONT, reinterpret_cast<WPARAM>(g_font), TRUE);
     LoadSettings();
+    if (!InitializeSharedSettings()) SetStatus(L"Settings channel could not be initialized.");
     ShowWindow(g_window, show);
     UpdateWindow(g_window);
     MSG msg{};

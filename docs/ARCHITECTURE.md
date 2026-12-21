@@ -1,48 +1,20 @@
 # Architecture
 
-## Design
+## Native DX12 proxy
+- `GameVisualControl.exe` is the control panel. It stores slider values in the user's AppData folder and publishes active settings through a small named shared-memory mapping.
+- `dxgi.dll` is an x64 DXGI proxy installed beside the selected game's executable. The installer refuses to overwrite a different existing `dxgi.dll`; it only recognizes an existing copy when its bytes exactly match the packaged proxy.
+- The proxy loads the operating system DXGI from the Windows System directory, intercepts DXGI factory swap-chain creation, and hooks the D3D12 swap chain's `Present` and `ResizeBuffers` methods.
+- When a supported D3D12 queue and SDR swap chain are detected, it records a GPU-only color pass before Present: backbuffer copy to a private texture, Brightness/Contrast/Saturation/LevelPlus shader, then restore the backbuffer to PRESENT.
+- No Windows Graphics Capture, separate overlay window, CPU frame readback, ReShade, or shader-file copying is used by this path.
 
-```
-GameVisualControl (Win32 control app)
-  ├─ Game/profile manager
-  ├─ Settings store
-  └─ Backend status and diagnostics
-             │
-             ▼
-      Shared color/detail math
-             │
-     API-specific integration
-       ├─ D3D9
-       ├─ D3D10/11
-       ├─ D3D12
-       └─ Vulkan (later)
-```
+## Compatibility and safety
+- Initial support is limited to single-sample SDR RGBA8/BGRA8 D3D12 swap chains with a direct command queue. HDR, MSAA, unusual formats, multi-swapchain games, and alternate present paths are not yet supported.
+- A local DXGI proxy only loads in games that resolve `dxgi.dll` through the normal DLL search path. Some titles use a different loading route.
+- Do not install this proxy in games protected by anti-cheat or other integrity systems. No anti-cheat bypass is implemented or intended.
+- The installer never overwrites an unrelated existing `dxgi.dll`. Close the game before first installation. Keep GameVisualControl open while playing so the shared settings remain available.
+- If a game fails to launch or renders incorrectly, close it and remove only the GameVisualControl proxy copy from that game's folder. Never delete or replace an unrelated pre-existing DXGI file.
 
-The control app owns profiles and configuration. The render integration reads a compact immutable settings snapshot; it must not perform disk I/O, allocate memory, or log synchronously on the frame path.
-
-## Image controls
-- Brightness: offset in linear-light space where possible.
-- Contrast: pivoted contrast around a defined mid-grey.
-- Saturation: luminance-preserving chroma scale.
-- LevelPlus: optional restrained detail enhancement. This is not assumed to be identical to ReShade's Levels or sharpening effects; its exact math and UI name will be finalized after image-quality testing.
-
-All controls need documented ranges, neutral defaults, clamping, and deterministic behavior.
-
-## API strategy
-There is no single native interception path shared by all DirectX versions. DX9/10/11 use different device/swap-chain interfaces from DX12's explicit command queues and resource barriers. Each backend will be isolated and versioned. Vulkan is a separate loader/layer problem and is not part of the first milestone.
-
-We will prefer a supported plugin/extension interface where it provides reliable compatibility, rather than shipping fragile proxy DLLs. Backend selection must be explicit and diagnostics must identify the active API.
-
-## Performance rules
-- One combined color pass rather than multiple independent passes.
-- No full-frame CPU readback.
-- No per-frame heap allocations or synchronous file logging.
-- Avoid extra copies where the API permits safe in-place or direct output processing.
-- Benchmark GPU time, CPU overhead, frame pacing, and latency with effects disabled and enabled.
-- Never claim zero FPS impact; report measured deltas and test conditions.
-
-## Safety and compatibility
-- Do not modify game executables or anti-cheat components.
-- Do not inject into protected/anti-cheat games.
-- If initialization fails, leave the game's original rendering path untouched.
-- Provide a global disable switch and a per-game opt-out.
+## Performance and validation
+- The render path uses GPU copy/draw operations only; no full-frame CPU readback.
+- A three-slot fence ring protects allocator and constant-buffer reuse. The proxy does not run a background polling loop.
+- Build success proves compilation and the existing unit tests only. It does not prove compatibility with a specific game. Validate image changes, frame pacing, resize/minimize behavior, and clean shutdown in the target game before describing it as production-ready.

@@ -1,7 +1,7 @@
 name: Windows Build
 on:
   push:
-    branches: [ main ]
+    branches: [ main, dx12-independent-backend ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -16,15 +16,17 @@ jobs:
         run: cmake --build build --config Release
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
-      - name: Verify package
+      - name: Verify packaged binaries
+        shell: pwsh
         run: |
-          if (!(Test-Path "build/Release/GameVisualControl.exe")) { throw "EXE missing" }
-          if (!(Test-Path "build/Release/effects/GameVisualControl.fx")) { throw "Shader missing" }
-      - name: Upload application package
+          foreach ($file in @("GameVisualControl.exe","dxgi.dll")) {
+            if (!(Test-Path "build/Release/$file")) { throw "Missing $file" }
+          }
+      - name: Upload Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: GameVisualControl-Windows
+          name: GameVisualControl-DX12-native-proxy
           path: |
             build/Release/GameVisualControl.exe
-            build/Release/effects/GameVisualControl.fx
+            build/Release/dxgi.dll
           if-no-files-found: error

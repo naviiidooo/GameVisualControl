@@ -1,127 +1,327 @@
 #include <windows.h>
-#include <tlhelp32.h>
 #include <commctrl.h>
 #include <commdlg.h>
-#include <filesystem>
-#include <fstream>
-#include <string>
 #include <algorithm>
-#include <sstream>
-#include <iomanip>
-#include <vector>
-#include <cctype>
-namespace fs=std::filesystem;
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <tlhelp32.h>
+#include <cwchar>
+#include <cstring>
+
+#include "core/settings.h"
+#include "proxy/shared_settings.hpp"
+
+namespace fs = std::filesystem;
 namespace {
-constexpr int ID_GAME=105,ID_SAVE=106,ID_RESET=107,ID_ENABLE=108,ID_APPLY=109,ID_CHECK=110;
-HWND g_window{},g_gameLabel{},g_valueLabels[4]{},g_sliders[4]{},g_enable{},g_status{};
-std::wstring g_gamePath;
-const wchar_t* g_names[]={L"Brightness",L"Contrast",L"Saturation",L"LevelPlus"};
-std::wstring ConfigPath(){wchar_t a[MAX_PATH]{};if(!GetEnvironmentVariableW(L"APPDATA",a,MAX_PATH))return L"GameVisualControl_Config.ini";std::wstring d=std::wstring(a)+L"\\GameVisualControl";CreateDirectoryW(d.c_str(),nullptr);return d+L"\\GameVisualControl_Config.ini";}
-fs::path ExeDirectory(){wchar_t p[MAX_PATH]{};GetModuleFileNameW(nullptr,p,MAX_PATH);return fs::path(p).parent_path();}
-void Status(const wchar_t*s){SetWindowTextW(g_status,s);}
-void SetValueText(int i){int v=(int)SendMessageW(g_sliders[i],TBM_GETPOS,0,0);wchar_t t[32]{};if(i==0)swprintf_s(t,L"%+d",v);else swprintf_s(t,L"%d%%",v);SetWindowTextW(g_valueLabels[i],t);}
-void SaveLocalSettings(){auto p=ConfigPath();for(int i=0;i<4;++i){wchar_t k[24]{},v[24]{};swprintf_s(k,L"Value%d",i);swprintf_s(v,L"%d",(int)SendMessageW(g_sliders[i],TBM_GETPOS,0,0));WritePrivateProfileStringW(L"Image",k,v,p.c_str());}WritePrivateProfileStringW(L"General",L"GamePath",g_gamePath.c_str(),p.c_str());WritePrivateProfileStringW(L"General",L"Enabled",SendMessageW(g_enable,BM_GETCHECK,0,0)==BST_CHECKED?L"1":L"0",p.c_str());}
-void LoadSettings(){auto p=ConfigPath();const int d[]={0,100,100,0},lo[]={-100,0,0,0},hi[]={100,200,200,100};for(int i=0;i<4;++i){wchar_t k[24]{};swprintf_s(k,L"Value%d",i);int v=GetPrivateProfileIntW(L"Image",k,d[i],p.c_str());SendMessageW(g_sliders[i],TBM_SETPOS,TRUE,std::clamp(v,lo[i],hi[i]));SetValueText(i);}wchar_t game[MAX_PATH]{};GetPrivateProfileStringW(L"General",L"GamePath",L"",game,MAX_PATH,p.c_str());g_gamePath=game;SetWindowTextW(g_gameLabel,g_gamePath.empty()?L"No game selected":g_gamePath.c_str());SendMessageW(g_enable,BM_SETCHECK,GetPrivateProfileIntW(L"General",L"Enabled",0,p.c_str())?BST_CHECKED:BST_UNCHECKED,0);}
-std::string Num(float v){std::ostringstream o;o<<std::fixed<<std::setprecision(4)<<v;return o.str();}
-std::string Lower(std::string value){for(char &c:value)c=(char)std::tolower((unsigned char)c);return value;}
-std::string Trim(std::string value){const auto a=value.find_first_not_of(" \t\r\n");if(a==std::string::npos)return {};const auto b=value.find_last_not_of(" \t\r\n");return value.substr(a,b-a+1);}
-bool UpdateReShadeIniUtf8(const fs::path &path){
- std::ifstream input(path,std::ios::binary);if(!input)return false;
- std::string data((std::istreambuf_iterator<char>(input)),std::istreambuf_iterator<char>());input.close();
- if(data.size()>=2&&(unsigned char)data[0]==0xFF&&(unsigned char)data[1]==0xFE){
-  const wchar_t *wide=reinterpret_cast<const wchar_t*>(data.data()+2);int count=(int)((data.size()-2)/sizeof(wchar_t));
-  int bytes=WideCharToMultiByte(CP_UTF8,0,wide,count,nullptr,0,nullptr,nullptr);std::string converted(bytes,'\0');
-  if(bytes>0)WideCharToMultiByte(CP_UTF8,0,wide,count,converted.data(),bytes,nullptr,nullptr);
-  data=std::move(converted);
- }else if(data.size()>=3&&(unsigned char)data[0]==0xEF&&(unsigned char)data[1]==0xBB&&(unsigned char)data[2]==0xBF){data.erase(0,3);}
- std::vector<std::string> lines,out;std::istringstream stream(data);std::string line;
- while(std::getline(stream,line))lines.push_back(line);
- bool inGeneral=false,foundGeneral=false,presetSet=false,pathsSet=false;
- for(std::string entry:lines){
-  std::string t=Trim(entry);
-  if(t.size()>=2&&t.front()=='['&&t.back()==']'){
-   if(inGeneral){if(!presetSet){out.push_back("PresetPath=GameVisualControl.ini");presetSet=true;}if(!pathsSet){out.push_back("EffectSearchPaths=.\\reshade-shaders\\Shaders");pathsSet=true;}}
-   inGeneral=Lower(t)=="[general]";foundGeneral|=inGeneral;out.push_back(entry);continue;
-  }
-  if(inGeneral){
-   const auto eq=t.find('=');
-   if(eq!=std::string::npos){
-    const std::string key=Lower(Trim(t.substr(0,eq)));
-    if(key=="presetpath"){entry="PresetPath=GameVisualControl.ini";presetSet=true;}
-    else if(key=="effectsearchpaths"){
-     std::string value=Trim(t.substr(eq+1));
-     if(Lower(value).find("reshade-shaders\\shaders")==std::string::npos){if(!value.empty())value+=",";value+=".\\reshade-shaders\\Shaders";}
-     entry="EffectSearchPaths="+value;pathsSet=true;
+constexpr int ID_GAME = 101, ID_SAVE = 102, ID_APPLY = 103, ID_RESET = 104, ID_REMOVE = 105;
+constexpr int ID_SLIDER_BASE = 200;
+HWND g_window{}, g_game_label{}, g_status{};
+HWND g_sliders[11]{}, g_values[11]{};
+HBRUSH g_backgroundBrush{};
+HANDLE g_settingsMapping{};
+gvc::proxy::SharedSettings* g_sharedSettings{};
+HFONT g_font{};
+std::wstring g_game_path;
+constexpr int kControlCount = 11;
+const wchar_t* kNames[] = {L"Brightness", L"Contrast", L"Saturation", L"Sharpness", L"Exposure", L"Gamma", L"Vibrance", L"Temperature", L"Red channel (R)", L"Green channel (G)", L"Blue channel (B)"};
+const int kMin[] = {-100, 0, 0, 0, -200, 50, -100, -100, -100, -100, -100};
+const int kMax[] = {100, 200, 200, 200, 200, 200, 100, 100, 100, 100, 100};
+const int kDefaults[] = {100, 100, 100, 0, 0, 100, 0, 0, 0, 0, 0};
+
+std::wstring ConfigPath() {
+    wchar_t appdata[MAX_PATH]{};
+    if (!GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH)) return L"GameVisualControl.ini";
+    std::wstring folder = std::wstring(appdata) + L"\\GameVisualControl";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    return folder + L"\\GameVisualControl.ini";
+}
+void SetStatus(const wchar_t* value) { SetWindowTextW(g_status, value); }
+int SliderValue(int index) { return static_cast<int>(SendMessageW(g_sliders[index], TBM_GETPOS, 0, 0)); }
+void UpdateValue(int index) {
+    wchar_t value[32]{};
+    const int v = SliderValue(index);
+    if (index == 0 || (index >= 4 && index != 5) || index >= 8) swprintf_s(value, L"%+d", v);
+    else swprintf_s(value, L"%d%%", v);
+    SetWindowTextW(g_values[index], value);
+}
+gvc::ImageSettings ReadSettings() {
+    gvc::ImageSettings s;
+    s.brightness = SliderValue(0) / 100.0F;
+    s.contrast = SliderValue(1) / 100.0F;
+    s.saturation = SliderValue(2) / 100.0F;
+    s.sharpness = SliderValue(3) / 100.0F;
+    s.exposure = SliderValue(4) / 100.0F;
+    s.gamma = SliderValue(5) / 100.0F;
+    s.vibrance = SliderValue(6) / 100.0F;
+    s.temperature = SliderValue(7) / 100.0F;
+    s.red = 1.0F + SliderValue(8) / 100.0F;
+    s.green = 1.0F + SliderValue(9) / 100.0F;
+    s.blue = 1.0F + SliderValue(10) / 100.0F;
+    s.clamp();
+    return s;
+}
+void SaveSettings() {
+    const auto path = ConfigPath();
+    for (int i = 0; i < kControlCount; ++i) {
+        wchar_t key[24]{}, value[24]{};
+        swprintf_s(key, L"Value%d", i);
+        swprintf_s(value, L"%d", SliderValue(i));
+        WritePrivateProfileStringW(L"Image", key, value, path.c_str());
     }
-   }
-  }
-  out.push_back(entry);
- }
- if(inGeneral){if(!presetSet)out.push_back("PresetPath=GameVisualControl.ini");if(!pathsSet)out.push_back("EffectSearchPaths=.\\reshade-shaders\\Shaders");}
- if(!foundGeneral){out.push_back("[GENERAL]");out.push_back("PresetPath=GameVisualControl.ini");out.push_back("EffectSearchPaths=.\\reshade-shaders\\Shaders");}
- std::ofstream output(path,std::ios::binary|std::ios::trunc);if(!output)return false;
- for(const auto &entry:out)output<<entry<<"\r\n";
- return output.good();
+    WritePrivateProfileStringW(L"General", L"GamePath", g_game_path.c_str(), path.c_str());
 }
-bool ApplyToGame(){
- if(g_gamePath.empty()){Status(L"Choose a game executable first.");return false;}
- if(SendMessageW(g_enable,BM_GETCHECK,0,0)!=BST_CHECKED){Status(L"Enable the profile before applying.");return false;}
- fs::path dir=fs::path(g_gamePath).parent_path(),ini=dir/L"ReShade.ini";if(!fs::exists(ini))ini=dir/L"reshade.ini";
- if(!fs::exists(ini)){Status(L"ReShade was not detected beside this game.");MessageBoxW(g_window,L"ReShade.ini was not found beside the selected game. Install ReShade for this game, then try again. This build uses ReShade as its graphics API bridge.",L"ReShade not found",MB_OK|MB_ICONWARNING);return false;}
- fs::path source=ExeDirectory()/L"effects"/L"GameVisualControl.fx";if(!fs::exists(source)){Status(L"Shader file is missing beside the EXE.");MessageBoxW(g_window,L"GameVisualControl.fx is missing. Keep the effects folder beside the EXE.",L"Missing shader",MB_OK|MB_ICONERROR);return false;}
- std::error_code ec;fs::path shaderDir=dir/L"reshade-shaders"/L"Shaders";fs::create_directories(shaderDir,ec);if(ec){Status(L"Cannot create the ReShade shader folder.");return false;}
- fs::copy_file(source,shaderDir/L"GameVisualControl.fx",fs::copy_options::overwrite_existing,ec);if(ec){Status(L"Could not copy shader. Check folder permissions.");return false;}
- int b=(int)SendMessageW(g_sliders[0],TBM_GETPOS,0,0),c=(int)SendMessageW(g_sliders[1],TBM_GETPOS,0,0),s=(int)SendMessageW(g_sliders[2],TBM_GETPOS,0,0),l=(int)SendMessageW(g_sliders[3],TBM_GETPOS,0,0);
- std::ofstream preset(dir/L"GameVisualControl.ini",std::ios::binary|std::ios::trunc);if(!preset){Status(L"Cannot write the preset. Check folder permissions.");return false;}
- preset<<"[GENERAL]\r\nTechniques=GVC_ColorGrade@GameVisualControl.fx\r\nTechniqueSorting=GVC_ColorGrade@GameVisualControl.fx\r\n\r\n[GameVisualControl.fx]\r\n"
- <<"Brightness="<<Num(b/100.0f)<<"\r\nContrast="<<Num(c/100.0f)<<"\r\nSaturation="<<Num(s/100.0f)<<"\r\nLevelPlus="<<Num(l/100.0f)<<"\r\n";preset.close();
- if(!UpdateReShadeIniUtf8(ini)){Status(L"Could not safely update ReShade.ini.");MessageBoxW(g_window,L"Could not update ReShade.ini. Check that the file is writable and close the game before applying.",L"Configuration error",MB_OK|MB_ICONERROR);return false;}
- Status(L"Files installed and ReShade configuration updated. Start or restart the game, then use Check status.");MessageBoxW(g_window,L"Files and preset were installed. This does NOT mean the effect is active yet. Start or restart the game, then use Check status to verify that ReShade and the shader are detected. Your previous preset file was not overwritten.",L"GameVisualControl",MB_OK|MB_ICONINFORMATION);return true;
+void LoadSettings() {
+    const auto path = ConfigPath();
+    for (int i = 0; i < kControlCount; ++i) {
+        wchar_t key[24]{};
+        swprintf_s(key, L"Value%d", i);
+        const int value = GetPrivateProfileIntW(L"Image", key, kDefaults[i], path.c_str());
+        SendMessageW(g_sliders[i], TBM_SETPOS, TRUE, std::clamp(value, kMin[i], kMax[i]));
+        UpdateValue(i);
+    }
+    wchar_t game[MAX_PATH]{};
+    GetPrivateProfileStringW(L"General", L"GamePath", L"", game, MAX_PATH, path.c_str());
+    g_game_path = game;
+    SetWindowTextW(g_game_label, g_game_path.empty() ? L"No game selected" : g_game_path.c_str());
 }
-
-bool IsReShadeProxyName(const std::wstring &name){
- const wchar_t *known[]={L"dxgi.dll",L"d3d9.dll",L"d3d11.dll",L"d3d12.dll",L"opengl32.dll",L"dinput8.dll",L"version.dll",L"winmm.dll",L"ReShade64.dll",L"ReShade32.dll"};
- for(const auto *item:known)if(_wcsicmp(name.c_str(),item)==0)return true;
- return false;
-}
-void CheckRuntime(){
- if(g_gamePath.empty()){Status(L"Choose a game executable first.");return;}
- const std::wstring wanted=fs::path(g_gamePath).filename().wstring();
- HANDLE processes=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
- if(processes==INVALID_HANDLE_VALUE){Status(L"Cannot inspect running processes.");return;}
- PROCESSENTRY32W pe{};pe.dwSize=sizeof(pe);DWORD pid=0;
- if(Process32FirstW(processes,&pe))do{if(_wcsicmp(pe.szExeFile,wanted.c_str())==0){pid=pe.th32ProcessID;break;}}while(Process32NextW(processes,&pe));
- CloseHandle(processes);
- if(!pid){Status(L"Game is not running. Start it, then check status again.");return;}
- HANDLE modules=CreateToolhelp32Snapshot(TH32CS_SNAPMODULE|TH32CS_SNAPMODULE32,pid);
- if(modules==INVALID_HANDLE_VALUE){Status(L"Game is running, but Windows denied module inspection. Try running GameVisualControl as administrator.");return;}
- MODULEENTRY32W me{};me.dwSize=sizeof(me);bool proxy=false;
- const fs::path gameDir=fs::path(g_gamePath).parent_path();
- if(Module32FirstW(modules,&me))do{
-  if(IsReShadeProxyName(me.szModule)){
-   std::error_code ec;
-   if(fs::equivalent(fs::path(me.szExePath).parent_path(),gameDir,ec)&&!ec){proxy=true;break;}
-  }
- }while(Module32NextW(modules,&me));
- CloseHandle(modules);
- if(!proxy){Status(L"Game is running, but no ReShade proxy DLL was confirmed in its process. Vulkan/global-layer setups need log-based verification.");return;}
- fs::path logPath=gameDir/L"ReShade.log";if(!fs::exists(logPath))logPath=gameDir/L"reshade.log";
- if(!fs::exists(logPath)){Status(L"ReShade proxy is loaded in the game. ReShade.log is not beside the EXE, so shader loading is not yet confirmed.");return;}
- std::ifstream log(logPath,std::ios::binary);std::string contents((std::istreambuf_iterator<char>(log)),std::istreambuf_iterator<char>());log.close();
- std::string lower=Lower(contents);
- if(lower.find("gamevisualcontrol.fx")==std::string::npos){Status(L"ReShade is loaded, but its log does not mention GameVisualControl.fx. Check the shader search path and restart the game.");return;}
- if(lower.find("error")!=std::string::npos&&lower.find("gamevisualcontrol.fx")!=std::string::npos){Status(L"ReShade is loaded and mentions GameVisualControl.fx, but the log contains an error. Inspect ReShade.log.");return;}
- Status(L"ReShade is loaded and GameVisualControl.fx appears in ReShade.log. This confirms detection, not visual output; check the in-game effect list.");
+DWORD FindGameProcessId() {
+    const wchar_t* base = wcsrchr(g_game_path.c_str(), L'\\');
+    base = base ? base + 1 : g_game_path.c_str();
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W entry{}; entry.dwSize = sizeof(entry);
+    DWORD found = 0;
+    if (Process32FirstW(snapshot, &entry)) do {
+        if (_wcsicmp(entry.szExeFile, base) == 0) { found = entry.th32ProcessID; break; }
+    } while (Process32NextW(snapshot, &entry));
+    CloseHandle(snapshot);
+    return found;
 }
 
-void Label(const wchar_t*s,int x,int y,int w,int h){CreateWindowExW(0,L"STATIC",s,WS_CHILD|WS_VISIBLE,x,y,w,h,g_window,nullptr,GetModuleHandleW(nullptr),nullptr);}
-void Slider(int i,int y,int lo,int hi,int initial){Label(g_names[i],34,y,180,22);g_sliders[i]=CreateWindowExW(0,TRACKBAR_CLASSW,L"",WS_CHILD|WS_VISIBLE|TBS_AUTOTICKS,34,y+22,390,40,g_window,(HMENU)(INT_PTR)(101+i),GetModuleHandleW(nullptr),nullptr);SendMessageW(g_sliders[i],TBM_SETRANGE,TRUE,MAKELONG(lo,hi));SendMessageW(g_sliders[i],TBM_SETPOS,TRUE,initial);g_valueLabels[i]=CreateWindowExW(0,L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_RIGHT,380,y,44,22,g_window,nullptr,GetModuleHandleW(nullptr),nullptr);SetValueText(i);}
-LRESULT CALLBACK WindowProc(HWND h,UINT m,WPARAM w,LPARAM l){switch(m){case WM_HSCROLL:for(int i=0;i<4;++i)if((HWND)l==g_sliders[i])SetValueText(i);return 0;case WM_COMMAND:switch(LOWORD(w)){case ID_GAME:{wchar_t f[MAX_PATH]{};OPENFILENAMEW o{};o.lStructSize=sizeof(o);o.hwndOwner=h;o.lpstrFilter=L"Game executable (*.exe)\0*.exe\0All files (*.*)\0*.*\0";o.lpstrFile=f;o.nMaxFile=MAX_PATH;o.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;o.lpstrTitle=L"Select game executable";if(GetOpenFileNameW(&o)){g_gamePath=f;SetWindowTextW(g_gameLabel,g_gamePath.c_str());Status(L"Game selected. Adjust settings, enable, then apply.");}return 0;}case ID_SAVE:SaveLocalSettings();Status(L"Settings saved locally. Use Apply to game to deploy the preset.");return 0;case ID_APPLY:SaveLocalSettings();ApplyToGame();return 0;case ID_CHECK:CheckRuntime();return 0;case ID_RESET:{const int d[]={0,100,100,0};for(int i=0;i<4;++i){SendMessageW(g_sliders[i],TBM_SETPOS,TRUE,d[i]);SetValueText(i);}Status(L"Defaults restored. Apply to game to update its preset.");return 0;}}break;case WM_TIMER:if(w==1)CheckRuntime();return 0;case WM_DESTROY:KillTimer(h,1);PostQuitMessage(0);return 0;}return DefWindowProcW(h,m,w,l);}
+
+bool SameFileContents(const std::wstring& a,const std::wstring& b) {
+    HANDLE fa=CreateFileW(a.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    HANDLE fb=CreateFileW(b.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(fa==INVALID_HANDLE_VALUE||fb==INVALID_HANDLE_VALUE){if(fa!=INVALID_HANDLE_VALUE)CloseHandle(fa);if(fb!=INVALID_HANDLE_VALUE)CloseHandle(fb);return false;}
+    LARGE_INTEGER sa{},sb{};bool same=GetFileSizeEx(fa,&sa)&&GetFileSizeEx(fb,&sb)&&sa.QuadPart==sb.QuadPart;
+    char ba[8192]{},bb[8192]{};DWORD ra=0,rb=0;
+    while(same){BOOL oka=ReadFile(fa,ba,sizeof(ba),&ra,nullptr),okb=ReadFile(fb,bb,sizeof(bb),&rb,nullptr);if(!oka||!okb||ra!=rb){same=false;break;}if(!ra)break;if(memcmp(ba,bb,ra)!=0){same=false;break;}}
+    CloseHandle(fa);CloseHandle(fb);return same;
 }
-int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_BAR_CLASSES};InitCommonControlsEx(&cc);const wchar_t cls[]=L"GVCMainWindow";WNDCLASSW wc{};wc.lpfnWndProc=WindowProc;wc.hInstance=instance;wc.lpszClassName=cls;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);if(!RegisterClassW(&wc))return 1;
- g_window=CreateWindowExW(0,cls,L"GameVisualControl",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,500,650,nullptr,nullptr,instance,nullptr);if(!g_window)return 1;
- Label(L"GAME VISUAL CONTROL",28,18,330,28);Label(L"Image adjustments",28,58,300,22);Slider(0,95,-100,100,0);Slider(1,180,0,200,100);Slider(2,265,0,200,100);Slider(3,350,0,100,0);
- g_enable=CreateWindowExW(0,L"BUTTON",L"Enable profile",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,30,430,420,26,g_window,(HMENU)(INT_PTR)ID_ENABLE,instance,nullptr);
- CreateWindowExW(0,L"BUTTON",L"Choose game...",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,30,465,130,32,g_window,(HMENU)(INT_PTR)ID_GAME,instance,nullptr);g_gameLabel=CreateWindowExW(0,L"STATIC",L"No game selected",WS_CHILD|WS_VISIBLE|SS_LEFT,170,470,280,24,g_window,nullptr,instance,nullptr);
- CreateWindowExW(0,L"BUTTON",L"Reset",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,30,515,100,34,g_window,(HMENU)(INT_PTR)ID_RESET,instance,nullptr);CreateWindowExW(0,L"BUTTON",L"Save",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,145,515,100,34,g_window,(HMENU)(INT_PTR)ID_SAVE,instance,nullptr);CreateWindowExW(0,L"BUTTON",L"Apply to game",WS_CHILD|WS_VISIBLE|BS_DEFPUSHBUTTON,260,515,170,34,g_window,(HMENU)(INT_PTR)ID_APPLY,instance,nullptr);CreateWindowExW(0,L"BUTTON",L"Check status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,30,550,130,28,g_window,(HMENU)(INT_PTR)ID_CHECK,instance,nullptr);
- g_status=CreateWindowExW(0,L"STATIC",L"Select a game to begin.",WS_CHILD|WS_VISIBLE|SS_LEFT,30,585,430,42,g_window,nullptr,instance,nullptr);LoadSettings();SetTimer(g_window,1,2000,nullptr);ShowWindow(g_window,show);UpdateWindow(g_window);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return (int)msg.wParam;}
+bool InitializeSharedSettings() {
+    g_settingsMapping=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(gvc::proxy::SharedSettings),gvc::proxy::kSettingsMappingName);
+    if(!g_settingsMapping)return false;
+    g_sharedSettings=static_cast<gvc::proxy::SharedSettings*>(MapViewOfFile(g_settingsMapping,FILE_MAP_ALL_ACCESS,0,0,sizeof(gvc::proxy::SharedSettings)));
+    if(!g_sharedSettings)return false;
+    *g_sharedSettings=gvc::proxy::SharedSettings{};
+    return true;
+}
+void PublishSettings(bool enable) {
+    if (!g_sharedSettings) return;
+    InterlockedIncrement(reinterpret_cast<volatile LONG*>(&g_sharedSettings->sequence));
+    const auto s = ReadSettings();
+    g_sharedSettings->magic = gvc::proxy::kSettingsMagic;
+    g_sharedSettings->version = 5;
+    g_sharedSettings->enabled = enable ? 1u : 0u;
+    g_sharedSettings->brightness=s.brightness; g_sharedSettings->contrast=s.contrast;
+    g_sharedSettings->saturation=s.saturation; g_sharedSettings->sharpness=s.sharpness;
+    g_sharedSettings->exposure=s.exposure; g_sharedSettings->gamma=s.gamma;
+    g_sharedSettings->vibrance=s.vibrance; g_sharedSettings->temperature=s.temperature;
+    g_sharedSettings->red=s.red; g_sharedSettings->green=s.green; g_sharedSettings->blue=s.blue;
+    InterlockedIncrement(reinterpret_cast<volatile LONG*>(&g_sharedSettings->sequence));
+}
+bool LiveUpdateEnabled() {
+    return g_sharedSettings && g_sharedSettings->magic == gvc::proxy::kSettingsMagic &&
+           g_sharedSettings->version == 5 && g_sharedSettings->enabled != 0;
+}
+bool ApplyProxy() {
+    if(g_game_path.empty()){SetStatus(L"Choose the game's EXE first.");return false;}
+    if(!g_sharedSettings&&!InitializeSharedSettings()){SetStatus(L"Could not create the settings channel.");return false;}
+    const auto settings=ReadSettings();
+        PublishSettings(true);
+    wchar_t appPath[MAX_PATH]{};if(!GetModuleFileNameW(nullptr,appPath,MAX_PATH)){SetStatus(L"Could not locate GameVisualControl.exe.");return false;}
+    std::wstring source=appPath;auto appSlash=source.find_last_of(L"\\/");source.resize(appSlash==std::wstring::npos?0:appSlash+1);source+=L"dxgi.dll";
+    if(GetFileAttributesW(source.c_str())==INVALID_FILE_ATTRIBUTES){SetStatus(L"dxgi.dll is missing beside GameVisualControl.exe.");return false;}
+    std::wstring destination=g_game_path;auto gameSlash=destination.find_last_of(L"\\/");destination.resize(gameSlash==std::wstring::npos?0:gameSlash+1);destination+=L"dxgi.dll";
+    if(FindGameProcessId()!=0){SetStatus(L"Close the game first. Apply again, then launch it.");return false;}
+    const DWORD destinationAttrs=GetFileAttributesW(destination.c_str());
+    if(destinationAttrs!=INVALID_FILE_ATTRIBUTES){
+        if(SameFileContents(source,destination)){
+            SetStatus(L"Current GameVisualControl proxy is installed. Keep this app open and launch/restart the game.");return true;
+        }
+        std::wstring backup=destination+L".gvc-backup";
+        if(GetFileAttributesW(backup.c_str())!=INVALID_FILE_ATTRIBUTES){
+            SetStatus(L"Update blocked: dxgi.dll.gvc-backup already exists. Keep that backup safe and rename it before updating.");return false;
+        }
+        if(MessageBoxW(g_window,L"A different dxgi.dll already exists in this game folder. Replace it with this GameVisualControl version? The old file will be preserved as dxgi.dll.gvc-backup. Do not continue if this belongs to another mod or tool.",L"GameVisualControl - Update DXGI proxy",MB_YESNO|MB_ICONWARNING)!=IDYES){
+            SetStatus(L"Update cancelled; existing dxgi.dll was kept.");return false;
+        }
+        if(!MoveFileExW(destination.c_str(),backup.c_str(),MOVEFILE_WRITE_THROUGH)){
+            SetStatus(L"Could not back up the existing dxgi.dll.");return false;
+        }
+        if(!CopyFileW(source.c_str(),destination.c_str(),TRUE)){
+            MoveFileExW(backup.c_str(),destination.c_str(),MOVEFILE_WRITE_THROUGH);
+            SetStatus(L"Update failed; previous dxgi.dll was restored.");return false;
+        }
+        SetStatus(L"GameVisualControl proxy updated. Keep this app open and launch the game.");return true;
+    }
+    if(MessageBoxW(g_window,L"This installs a local DXGI proxy in the selected game folder. Do not use it with games protected by anti-cheat or integrity checks. Continue?",L"GameVisualControl - DX12 proxy",MB_YESNO|MB_ICONWARNING)!=IDYES){SetStatus(L"Proxy installation cancelled.");return false;}
+    if(!CopyFileW(source.c_str(),destination.c_str(),TRUE)){SetStatus(L"Could not install dxgi.dll. Check game-folder permissions.");return false;}
+    SetStatus(L"DX12 proxy installed. Keep GameVisualControl open, then launch the game.");return true;
+}
+
+bool RemoveProxy() {
+    if(g_game_path.empty()){SetStatus(L"Choose the game's EXE first.");return false;}
+    wchar_t appPath[MAX_PATH]{};if(!GetModuleFileNameW(nullptr,appPath,MAX_PATH)){SetStatus(L"Could not locate GameVisualControl.exe.");return false;}
+    std::wstring source=appPath;auto a=source.find_last_of(L"\\/");source.resize(a==std::wstring::npos?0:a+1);source+=L"dxgi.dll";
+    std::wstring destination=g_game_path;auto b=destination.find_last_of(L"\\/");destination.resize(b==std::wstring::npos?0:b+1);destination+=L"dxgi.dll";
+    if(GetFileAttributesW(destination.c_str())==INVALID_FILE_ATTRIBUTES){SetStatus(L"No dxgi.dll is installed in this game folder.");return false;}
+    if(GetFileAttributesW(source.c_str())==INVALID_FILE_ATTRIBUTES||!SameFileContents(source,destination)){SetStatus(L"Not removed: this dxgi.dll is not an exact match for the current GameVisualControl proxy.");return false;}
+    if(FindGameProcessId()!=0){SetStatus(L"Close the game before removing its DXGI proxy.");return false;}
+    if(!DeleteFileW(destination.c_str())){SetStatus(L"Could not remove dxgi.dll. Check folder permissions.");return false;}
+    SetStatus(L"GameVisualControl DXGI proxy removed.");return true;
+}
+
+void ChooseGame() {
+    wchar_t file[MAX_PATH]{};
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = g_window;
+    dialog.lpstrFilter = L"Game executable (*.exe)\0*.exe\0All files (*.*)\0*.*\0";
+    dialog.lpstrFile = file;
+    dialog.nMaxFile = MAX_PATH;
+    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    dialog.lpstrTitle = L"Select game executable";
+    if (GetOpenFileNameW(&dialog)) {
+        g_game_path = file;
+        SetWindowTextW(g_game_label, g_game_path.c_str());
+        SetStatus(L"Game selected. Apply installs the DX12 proxy only if safe.");
+    }
+}
+void AddLabel(const wchar_t* text, int x, int y, int width, int height, int id = 0) {
+    HWND control = CreateWindowExW(0, L"STATIC", text, WS_CHILD | WS_VISIBLE,
+        x, y, width, height, g_window, id ? reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)) : nullptr,
+        GetModuleHandleW(nullptr), nullptr);
+    SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(g_font), TRUE);
+}
+void AddButton(const wchar_t* text, int id, int x, int y, int width) {
+    HWND control = CreateWindowExW(0, L"BUTTON", text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        x, y, width, 34, g_window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+        GetModuleHandleW(nullptr), nullptr);
+    SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(g_font), TRUE);
+}
+void AddSlider(int index, int y) {
+    AddLabel(kNames[index], 28, y, 230, 22);
+    g_values[index] = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_RIGHT,
+        390, y, 62, 22, g_window, nullptr, GetModuleHandleW(nullptr), nullptr);
+    SendMessageW(g_values[index], WM_SETFONT, reinterpret_cast<WPARAM>(g_font), TRUE);
+    g_sliders[index] = CreateWindowExW(0, TRACKBAR_CLASSW, L"",
+        WS_CHILD | WS_VISIBLE | TBS_AUTOTICKS | TBS_HORZ,
+        28, y + 25, 424, 34, g_window,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_SLIDER_BASE + index)),
+        GetModuleHandleW(nullptr), nullptr);
+    SendMessageW(g_sliders[index], TBM_SETRANGE, TRUE, MAKELONG(kMin[index], kMax[index]));
+    SendMessageW(g_sliders[index], TBM_SETPOS, TRUE, kDefaults[index]);
+    SendMessageW(g_sliders[index], WM_SETFONT, reinterpret_cast<WPARAM>(g_font), TRUE);
+    UpdateValue(index);
+}
+LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    switch (message) {
+    case WM_CTLCOLORSTATIC: {
+        HDC dc = reinterpret_cast<HDC>(wparam);
+        SetTextColor(dc, RGB(226, 232, 240));
+        SetBkColor(dc, RGB(24, 29, 39));
+        return reinterpret_cast<LRESULT>(g_backgroundBrush);
+    }
+    case WM_CTLCOLORBTN: {
+        HDC dc = reinterpret_cast<HDC>(wparam);
+        SetTextColor(dc, RGB(245, 247, 250));
+        SetBkColor(dc, RGB(43, 55, 75));
+        return reinterpret_cast<LRESULT>(g_backgroundBrush);
+    }
+    case WM_HSCROLL:
+        for (int i = 0; i < kControlCount; ++i) if (reinterpret_cast<HWND>(lparam) == g_sliders[i]) UpdateValue(i);
+        if (LiveUpdateEnabled()) PublishSettings(true);
+        return 0;
+    case WM_COMMAND:
+        switch (LOWORD(wparam)) {
+        case ID_GAME: ChooseGame(); return 0;
+        case ID_SAVE: SaveSettings(); SetStatus(L"Settings saved locally."); return 0;
+        case ID_APPLY: SaveSettings(); ApplyProxy(); return 0;
+        case ID_REMOVE: RemoveProxy(); return 0;
+        case ID_RESET:
+            for (int i = 0; i < kControlCount; ++i) {
+                SendMessageW(g_sliders[i], TBM_SETPOS, TRUE, kDefaults[i]);
+                UpdateValue(i);
+            }
+            if (LiveUpdateEnabled()) PublishSettings(true);
+            SetStatus(L"Image settings updated live.");
+            return 0;
+        }
+        break;
+    case WM_DESTROY:
+        if (g_sharedSettings) UnmapViewOfFile(g_sharedSettings);
+        if (g_settingsMapping) CloseHandle(g_settingsMapping);
+        if (g_font) DeleteObject(g_font);
+        if (g_backgroundBrush) DeleteObject(g_backgroundBrush);
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(window, message, wparam, lparam);
+}
+}
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
+    INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_BAR_CLASSES};
+    InitCommonControlsEx(&controls);
+    const wchar_t className[] = L"GVCStandaloneWindow";
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = WindowProc;
+    wc.hInstance = instance;
+    wc.lpszClassName = className;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hbrBackground = CreateSolidBrush(RGB(24, 29, 39));
+    g_backgroundBrush = static_cast<HBRUSH>(wc.hbrBackground);
+    if (!RegisterClassW(&wc)) return 1;
+    g_window = CreateWindowExW(WS_EX_CONTROLPARENT, className, L"GameVisualControl",
+        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+        CW_USEDEFAULT, CW_USEDEFAULT, 520, 1000, nullptr, nullptr, instance, nullptr);
+    if (!g_window) return 1;
+    g_font = CreateFontW(-16, 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+    AddLabel(L"GAME VISUAL CONTROL", 28, 20, 360, 30);
+    AddLabel(L"IMAGE TUNING  /  DIRECTX 12", 28, 54, 420, 22);
+    AddSlider(0, 100);
+    AddSlider(1, 164);
+    AddSlider(2, 228);
+    AddSlider(3, 292);
+    AddSlider(4, 356);
+    AddSlider(5, 420);
+    AddSlider(6, 484);
+    AddSlider(7, 548);
+    AddLabel(L"COLOR CHANNEL MIXER", 28, 592, 300, 22);
+    AddSlider(8, 612); AddSlider(9, 676); AddSlider(10, 740);
+    AddButton(L"Choose game...", ID_GAME, 28, 820, 130);
+    g_game_label = CreateWindowExW(0, L"STATIC", L"No game selected",
+        WS_CHILD | WS_VISIBLE | SS_LEFT, 170, 826, 280, 24, g_window, nullptr, instance, nullptr);
+    SendMessageW(g_game_label, WM_SETFONT, reinterpret_cast<WPARAM>(g_font), TRUE);
+    AddButton(L"Reset", ID_RESET, 28, 864, 90);
+    AddButton(L"Save", ID_SAVE, 130, 864, 90);
+    AddButton(L"Apply", ID_APPLY, 232, 864, 120);
+    AddButton(L"Remove DLL", ID_REMOVE, 362, 864, 108);
+    g_status = CreateWindowExW(0, L"STATIC",
+        L"Select a game, Apply to install the DX12 proxy, then launch the game.",
+        WS_CHILD | WS_VISIBLE | SS_LEFT, 28, 910, 430, 38, g_window, nullptr, instance, nullptr);
+    SendMessageW(g_status, WM_SETFONT, reinterpret_cast<WPARAM>(g_font), TRUE);
+    LoadSettings();
+    if (!InitializeSharedSettings()) SetStatus(L"Settings channel could not be initialized.");
+    ShowWindow(g_window, show);
+    UpdateWindow(g_window);
+    MSG msg{};
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    return static_cast<int>(msg.wParam);
+}

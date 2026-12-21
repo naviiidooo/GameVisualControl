@@ -16,7 +16,7 @@ constexpr int ID_GAME=105,ID_SAVE=106,ID_RESET=107,ID_ENABLE=108,ID_APPLY=109,ID
 HWND g_window{},g_gameLabel{},g_valueLabels[4]{},g_sliders[4]{},g_enable{},g_status{};
 std::wstring g_gamePath;
 const wchar_t* g_names[]={L"Brightness",L"Contrast",L"Saturation",L"LevelPlus"};
-std::wstring ConfigPath(){wchar_t a[MAX_PATH]{};if(!GetEnvironmentVariableW(L"APPDATA",a,MAX_PATH))return L"settings.ini";std::wstring d=std::wstring(a)+L"\\GameVisualControl";CreateDirectoryW(d.c_str(),nullptr);return d+L"\\GameVisualControl_Config.ini";}
+std::wstring ConfigPath(){wchar_t a[MAX_PATH]{};if(!GetEnvironmentVariableW(L"APPDATA",a,MAX_PATH))return L"GameVisualControl_Config.ini";std::wstring d=std::wstring(a)+L"\\GameVisualControl";CreateDirectoryW(d.c_str(),nullptr);return d+L"\\GameVisualControl_Config.ini";}
 fs::path ExeDirectory(){wchar_t p[MAX_PATH]{};GetModuleFileNameW(nullptr,p,MAX_PATH);return fs::path(p).parent_path();}
 void Status(const wchar_t*s){SetWindowTextW(g_status,s);}
 void SetValueText(int i){int v=(int)SendMessageW(g_sliders[i],TBM_GETPOS,0,0);wchar_t t[32]{};if(i==0)swprintf_s(t,L"%+d",v);else swprintf_s(t,L"%d%%",v);SetWindowTextW(g_valueLabels[i],t);}
@@ -80,7 +80,7 @@ bool ApplyToGame(){
 }
 
 bool IsReShadeProxyName(const std::wstring &name){
- const wchar_t *known[]={L"dxgi.dll",L"d3d9.dll",L"d3d11.dll",L"d3d12.dll",L"opengl32.dll",L"dinput8.dll",L"version.dll",L"winmm.dll",L" ReShade64.dll",L"ReShade64.dll",L"ReShade32.dll"};
+ const wchar_t *known[]={L"dxgi.dll",L"d3d9.dll",L"d3d11.dll",L"d3d12.dll",L"opengl32.dll",L"dinput8.dll",L"version.dll",L"winmm.dll",L"ReShade64.dll",L"ReShade32.dll"};
  for(const auto *item:known)if(_wcsicmp(name.c_str(),item)==0)return true;
  return false;
 }

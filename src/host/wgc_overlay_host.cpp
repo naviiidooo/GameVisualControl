@@ -100,7 +100,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
   winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(),inspectable.put()));WDX11::IDirect3DDevice winDevice=inspectable.as<WDX11::IDirect3DDevice>();
   auto pool=WGC::Direct3D11CaptureFramePool::CreateFreeThreaded(winDevice,WDX::DirectXPixelFormat::B8G8R8A8UIntNormalized,2,item.Size());
   auto session=pool.CreateCaptureSession(item);
-  pool.FrameArrived([&](auto const& sender,auto const&){auto f=sender.TryGetNextFrame();if(!f)return;auto access=f.Surface().as<::IDirect3DDxgiInterfaceAccess>();ComPtr<ID3D11Texture2D> tex;if(SUCCEEDED(access->GetInterface(IID_PPV_ARGS(&tex)))){std::lock_guard lock(frameMutex);latestFrame=tex;}});
+  pool.FrameArrived([&](auto const& sender,auto const&){auto f=sender.TryGetNextFrame();if(!f)return;auto access=f.Surface().as<ABI::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();ComPtr<ID3D11Texture2D> tex;if(SUCCEEDED(access->GetInterface(IID_PPV_ARGS(&tex)))){std::lock_guard lock(frameMutex);latestFrame=tex;}});
   session.StartCapture();MSG m{};
   while(IsWindow(game)&&IsWindow(overlay)){
    RECT r{};GetClientRect(game,&r);POINT p{0,0};ClientToScreen(game,&p);UINT nw=std::max(1L,r.right-r.left),nh=std::max(1L,r.bottom-r.top);

@@ -4,14 +4,17 @@
 #include <dxgi.h>
 #include <wrl/client.h>
 
+#include <array>
 #include <cstdint>
 
 namespace gvc::graphics {
 
-// A small, independent D3D12 full-screen color pass.
+// Independent D3D12 full-screen color pass.
 // The caller owns swap-chain interception, resource transitions and frame pacing.
 class Dx12ColorPass final {
 public:
+    static constexpr std::uint32_t FrameCount = 3;
+
     struct Settings {
         float brightness = 0.0F; // [-1, 1]
         float contrast = 1.0F;   // [0, 2]
@@ -20,6 +23,7 @@ public:
     };
 
     Dx12ColorPass() = default;
+    ~Dx12ColorPass();
     Dx12ColorPass(const Dx12ColorPass&) = delete;
     Dx12ColorPass& operator=(const Dx12ColorPass&) = delete;
 
@@ -29,17 +33,19 @@ public:
         DXGI_FORMAT renderTargetFormat) noexcept;
 
     // Preconditions:
+    // - frameIndex is the frame slot whose GPU fence has already completed.
     // - source is in PIXEL_SHADER_RESOURCE state.
     // - destination is in RENDER_TARGET state.
-    // - commandList is recording on a queue compatible with the resources.
     // - source and destination are different resources.
-    // The caller is responsible for barriers and restoring any state it needs.
+    // - commandList is recording on a queue compatible with the resources.
+    // The caller owns barriers, queue synchronization and final state restoration.
     [[nodiscard]] HRESULT Record(
         ID3D12GraphicsCommandList* commandList,
         ID3D12Resource* source,
         D3D12_CPU_DESCRIPTOR_HANDLE destinationRtv,
         std::uint32_t width,
         std::uint32_t height,
+        std::uint32_t frameIndex,
         const Settings& settings) noexcept;
 
     [[nodiscard]] bool IsInitialized() const noexcept { return m_pipeline != nullptr; }
@@ -58,8 +64,8 @@ private:
     Microsoft::WRL::ComPtr<ID3D12RootSignature> m_rootSignature;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> m_pipeline;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_srvHeap;
-    Microsoft::WRL::ComPtr<ID3D12Resource> m_constantsBuffer;
-    Constants* m_mappedConstants = nullptr;
+    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, FrameCount> m_constantsBuffers;
+    std::array<Constants*, FrameCount> m_mappedConstants{};
     DXGI_FORMAT m_shaderResourceFormat = DXGI_FORMAT_UNKNOWN;
     UINT m_srvDescriptorSize = 0;
 };

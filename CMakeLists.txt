@@ -10,18 +10,12 @@ if(WIN32)
     target_link_libraries(GameVisualControl PRIVATE comctl32 comdlg32)
     target_compile_definitions(GameVisualControl PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 
-    # Independent D3D12 rendering component. It is a render-pass library, not
-    # a game hook/injector; a host integration must supply the swap-chain resources.
+    # Independent D3D12 rendering component. A host integration must still
+    # supply swap-chain resources and coordinate barriers/fences.
     add_library(gvc_dx12_backend STATIC src/graphics/dx12_color_pass.cpp)
     target_include_directories(gvc_dx12_backend PUBLIC src)
     target_link_libraries(gvc_dx12_backend PUBLIC d3d12 dxgi d3dcompiler)
     target_compile_definitions(gvc_dx12_backend PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-
-    add_custom_command(TARGET GameVisualControl POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:GameVisualControl>/effects"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/effects/GameVisualControl.fx"
-            "$<TARGET_FILE_DIR:GameVisualControl>/effects/GameVisualControl.fx")
 endif()
 
 include(CTest)

@@ -18,18 +18,13 @@ jobs:
         run: cmake --build build --config Release
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
-      - name: Verify package
+      - name: Verify DX12 backend
         shell: pwsh
         run: |
-          if (!(Test-Path "build/Release/GameVisualControl.exe")) { throw "EXE missing" }
           if (!(Test-Path "build/Release/gvc_dx12_backend.lib")) { throw "DX12 backend library missing" }
-          if (!(Test-Path "build/Release/effects/GameVisualControl.fx")) { throw "Legacy ReShade shader missing from UI package" }
-      - name: Upload application and backend package
+      - name: Upload DX12 backend stage 1
         uses: actions/upload-artifact@v4
         with:
-          name: GameVisualControl-Windows-DX12-stage1
-          path: |
-            build/Release/GameVisualControl.exe
-            build/Release/gvc_dx12_backend.lib
-            build/Release/effects/GameVisualControl.fx
+          name: GameVisualControl-DX12-backend-stage1
+          path: build/Release/gvc_dx12_backend.lib
           if-no-files-found: error

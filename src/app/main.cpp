@@ -117,14 +117,29 @@ bool InitializeSharedSettings() {
     *g_sharedSettings=gvc::proxy::SharedSettings{};
     return true;
 }
+void PublishSettings(bool enable) {
+    if (!g_sharedSettings) return;
+    InterlockedIncrement(reinterpret_cast<volatile LONG*>(&g_sharedSettings->sequence));
+    const auto s = ReadSettings();
+    g_sharedSettings->magic = gvc::proxy::kSettingsMagic;
+    g_sharedSettings->version = 5;
+    g_sharedSettings->enabled = enable ? 1u : 0u;
+    g_sharedSettings->brightness=s.brightness; g_sharedSettings->contrast=s.contrast;
+    g_sharedSettings->saturation=s.saturation; g_sharedSettings->sharpness=s.sharpness;
+    g_sharedSettings->exposure=s.exposure; g_sharedSettings->gamma=s.gamma;
+    g_sharedSettings->vibrance=s.vibrance; g_sharedSettings->temperature=s.temperature;
+    g_sharedSettings->red=s.red; g_sharedSettings->green=s.green; g_sharedSettings->blue=s.blue;
+    InterlockedIncrement(reinterpret_cast<volatile LONG*>(&g_sharedSettings->sequence));
+}
+bool LiveUpdateEnabled() {
+    return g_sharedSettings && g_sharedSettings->magic == gvc::proxy::kSettingsMagic &&
+           g_sharedSettings->version == 5 && g_sharedSettings->enabled != 0;
+}
 bool ApplyProxy() {
     if(g_game_path.empty()){SetStatus(L"Choose the game's EXE first.");return false;}
     if(!g_sharedSettings&&!InitializeSharedSettings()){SetStatus(L"Could not create the settings channel.");return false;}
     const auto settings=ReadSettings();
-    g_sharedSettings->magic=gvc::proxy::kSettingsMagic;g_sharedSettings->version=4;
-    g_sharedSettings->enabled=1u;
-    g_sharedSettings->brightness=settings.brightness;g_sharedSettings->contrast=settings.contrast;
-    g_sharedSettings->saturation=settings.saturation;g_sharedSettings->sharpness=settings.sharpness;g_sharedSettings->exposure=settings.exposure;g_sharedSettings->gamma=settings.gamma;g_sharedSettings->vibrance=settings.vibrance;g_sharedSettings->temperature=settings.temperature;g_sharedSettings->red=settings.red;g_sharedSettings->green=settings.green;g_sharedSettings->blue=settings.blue;
+        PublishSettings(true);
     wchar_t appPath[MAX_PATH]{};if(!GetModuleFileNameW(nullptr,appPath,MAX_PATH)){SetStatus(L"Could not locate GameVisualControl.exe.");return false;}
     std::wstring source=appPath;auto appSlash=source.find_last_of(L"\\/");source.resize(appSlash==std::wstring::npos?0:appSlash+1);source+=L"dxgi.dll";
     if(GetFileAttributesW(source.c_str())==INVALID_FILE_ATTRIBUTES){SetStatus(L"dxgi.dll is missing beside GameVisualControl.exe.");return false;}
@@ -227,6 +242,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
     }
     case WM_HSCROLL:
         for (int i = 0; i < kControlCount; ++i) if (reinterpret_cast<HWND>(lparam) == g_sliders[i]) UpdateValue(i);
+        if (LiveUpdateEnabled()) PublishSettings(true);
         return 0;
     case WM_COMMAND:
         switch (LOWORD(wparam)) {
@@ -239,7 +255,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
                 SendMessageW(g_sliders[i], TBM_SETPOS, TRUE, kDefaults[i]);
                 UpdateValue(i);
             }
-            SetStatus(L"Neutral image settings restored. Press Save or Apply.");
+            if (LiveUpdateEnabled()) PublishSettings(true);
+            SetStatus(L"Image settings updated live.");
             return 0;
         }
         break;

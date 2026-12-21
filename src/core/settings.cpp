@@ -25,7 +25,8 @@ void ImageSettings::clamp() noexcept {
 
 bool ImageSettings::isNeutral() const noexcept {
     return brightness == 0.0F && contrast == 1.0F && saturation == 1.0F && levelPlus == 0.0F &&
-           exposure == 0.0F && gamma == 1.0F && vibrance == 0.0F && temperature == 0.0F;
+           exposure == 0.0F && gamma == 1.0F && vibrance == 0.0F && temperature == 0.0F &&
+           red == 1.0F && green == 1.0F && blue == 1.0F;
 }
 
 } // namespace gvc

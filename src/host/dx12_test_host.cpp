@@ -26,6 +26,7 @@ ComPtr<ID3D12DescriptorHeap> g_rtvHeap, g_sourceRtvHeap;
 std::array<ComPtr<ID3D12Resource>,kFrames> g_backbuffers;
 std::array<ComPtr<ID3D12CommandAllocator>,kFrames> g_allocators;
 std::array<UINT64,kFrames> g_fenceValues{};
+UINT64 g_nextFenceValue{};
 ComPtr<ID3D12GraphicsCommandList> g_commandList;
 ComPtr<ID3D12Fence> g_fence;
 HANDLE g_fenceEvent{};
@@ -148,13 +149,15 @@ void Render() {
     if(FAILED(g_commandList->Close())) return;
     ID3D12CommandList* lists[]={g_commandList.Get()}; g_queue->ExecuteCommandLists(1,lists);
     g_swapchain->Present(1,0);
-    const UINT64 value=++g_fenceValues[index];
+    const UINT64 value=++g_nextFenceValue;
+    g_fenceValues[index]=value;
     g_queue->Signal(g_fence.Get(),value);
 }
 void ShutdownD3D() {
     if(g_queue && g_fence) {
-        g_queue->Signal(g_fence.Get(),1);
-        if(g_fence->GetCompletedValue()<1) { g_fence->SetEventOnCompletion(1,g_fenceEvent); WaitForSingleObject(g_fenceEvent,INFINITE); }
+        const UINT64 finalValue=++g_nextFenceValue;
+        g_queue->Signal(g_fence.Get(),finalValue);
+        if(g_fence->GetCompletedValue()<finalValue) { g_fence->SetEventOnCompletion(finalValue,g_fenceEvent); WaitForSingleObject(g_fenceEvent,INFINITE); }
     }
     if(g_fenceEvent) CloseHandle(g_fenceEvent);
 }

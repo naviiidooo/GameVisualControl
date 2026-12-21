@@ -94,6 +94,46 @@ DWORD FindGameProcessId() {
     return found;
 }
 
+
+bool SameFileContents(const std::wstring& a,const std::wstring& b) {
+    HANDLE fa=CreateFileW(a.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    HANDLE fb=CreateFileW(b.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(fa==INVALID_HANDLE_VALUE||fb==INVALID_HANDLE_VALUE){if(fa!=INVALID_HANDLE_VALUE)CloseHandle(fa);if(fb!=INVALID_HANDLE_VALUE)CloseHandle(fb);return false;}
+    LARGE_INTEGER sa{},sb{};bool same=GetFileSizeEx(fa,&sa)&&GetFileSizeEx(fb,&sb)&&sa.QuadPart==sb.QuadPart;
+    char ba[8192]{},bb[8192]{};DWORD ra=0,rb=0;
+    while(same){BOOL oka=ReadFile(fa,ba,sizeof(ba),&ra,nullptr),okb=ReadFile(fb,bb,sizeof(bb),&rb,nullptr);if(!oka||!okb||ra!=rb){same=false;break;}if(!ra)break;if(memcmp(ba,bb,ra)!=0){same=false;break;}}
+    CloseHandle(fa);CloseHandle(fb);return same;
+}
+bool InitializeSharedSettings() {
+    g_settingsMapping=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(gvc::proxy::SharedSettings),gvc::proxy::kSettingsMappingName);
+    if(!g_settingsMapping)return false;
+    g_sharedSettings=static_cast<gvc::proxy::SharedSettings*>(MapViewOfFile(g_settingsMapping,FILE_MAP_ALL_ACCESS,0,0,sizeof(gvc::proxy::SharedSettings)));
+    if(!g_sharedSettings)return false;
+    *g_sharedSettings=gvc::proxy::SharedSettings{};
+    return true;
+}
+bool ApplyProxy() {
+    if(g_game_path.empty()){SetStatus(L"Choose the game's EXE first.");return false;}
+    if(!g_sharedSettings&&!InitializeSharedSettings()){SetStatus(L"Could not create the settings channel.");return false;}
+    const auto settings=ReadSettings();
+    g_sharedSettings->magic=gvc::proxy::kSettingsMagic;g_sharedSettings->version=1;
+    g_sharedSettings->enabled=SendMessageW(g_enable,BM_GETCHECK,0,0)==BST_CHECKED?1u:0u;
+    g_sharedSettings->brightness=settings.brightness;g_sharedSettings->contrast=settings.contrast;
+    g_sharedSettings->saturation=settings.saturation;g_sharedSettings->levelPlus=settings.levelPlus;
+    wchar_t appPath[MAX_PATH]{};if(!GetModuleFileNameW(nullptr,appPath,MAX_PATH)){SetStatus(L"Could not locate GameVisualControl.exe.");return false;}
+    std::wstring source=appPath;auto appSlash=source.find_last_of(L"\\/");source.resize(appSlash==std::wstring::npos?0:appSlash+1);source+=L"dxgi.dll";
+    if(GetFileAttributesW(source.c_str())==INVALID_FILE_ATTRIBUTES){SetStatus(L"dxgi.dll is missing beside GameVisualControl.exe.");return false;}
+    std::wstring destination=g_game_path;auto gameSlash=destination.find_last_of(L"\\/");destination.resize(gameSlash==std::wstring::npos?0:gameSlash+1);destination+=L"dxgi.dll";
+    if(GetFileAttributesW(destination.c_str())!=INVALID_FILE_ATTRIBUTES){
+        if(!SameFileContents(source,destination)){SetStatus(L"An existing dxgi.dll was found. It was not overwritten.");return false;}
+        SetStatus(L"GameVisualControl proxy is installed. Keep this app open and launch/restart the game.");return true;
+    }
+    if(FindGameProcessId()!=0){SetStatus(L"Close the game first. Apply again, then launch it.");return false;}
+    if(MessageBoxW(g_window,L"This installs a local DXGI proxy in the selected game folder. Do not use it with games protected by anti-cheat or integrity checks. Continue?",L"GameVisualControl - DX12 proxy",MB_YESNO|MB_ICONWARNING)!=IDYES){SetStatus(L"Proxy installation cancelled.");return false;}
+    if(!CopyFileW(source.c_str(),destination.c_str(),TRUE)){SetStatus(L"Could not install dxgi.dll. Check game-folder permissions.");return false;}
+    SetStatus(L"DX12 proxy installed. Keep GameVisualControl open, then launch the game.");return true;
+}
+
 bool RemoveProxy() {
     if(g_game_path.empty()){SetStatus(L"Choose the game's EXE first.");return false;}
     wchar_t appPath[MAX_PATH]{};if(!GetModuleFileNameW(nullptr,appPath,MAX_PATH)){SetStatus(L"Could not locate GameVisualControl.exe.");return false;}
